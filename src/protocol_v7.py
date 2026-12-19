@@ -17,6 +17,19 @@ Important design boundaries:
   the confirmation PRF and is not wrapped in a generic record MAC.
 * The release counter is the local, event-based invariant S_H - V_H <= lambda;
   it is not message-knowledge fairness or effective-output fairness.
+* OPEN records are accepted only from the sender whose turn the reviewed
+  alternating schedule prescribes.  The first sender is the same public
+  ``leader_for_block(1)`` value used by the sending gate and by the PRISM
+  model's FIRST constant (0=Alice, 1=Bob).
+* Processing is strictly in the prescribed record order.  V7 has no pending
+  queue: a CONFIRM that arrives before its receiver has completed local
+  recovery is rejected and terminates the local session rather than being
+  buffered.  FIFO delivery is an ordering premise, not a claim that arbitrary
+  asynchronous arrival is supported.
+* The session master is an ideal test fixture, not a real key-exchange
+  protocol.  Python ``bytes`` cannot be reliably zeroized; no secure erasure
+  is claimed.  The decoy disclosures are generated directly from the
+  operating-system CSPRNG; key-length extension is not extra independent entropy.
 """
 
 from __future__ import annotations
@@ -32,7 +45,6 @@ from typing import Any, Mapping, Sequence
 
 from protocol_v6 import (  # Preserved and regression-tested quantum algebra.
     assert_quantum_block_semantics,
-    build_complete_decoy_disclosure,
     complete_decoy_disclosure_is_valid,
     reference_quantum_block,
     xor_bits,
@@ -275,6 +287,7 @@ def make_params(
     qber_threshold_num: int,
     qber_threshold_den: int,
     conf_tag_bits: int = 128,
+    key_bits: int = 256,
 ) -> dict[str, Any]:
     if mode not in {BASIC, RELEASE}:
         raise ValueError("unsupported_mode")
@@ -330,7 +343,7 @@ def make_params(
         "conf_tag_bits": conf_tag_bits,
         "salt_bits": 128,
         "nonce_bits": 128,
-        "key_bits": 256,
+        "key_bits": key_bits,
     }
     validate_params(params)
     return params
@@ -422,18 +435,38 @@ def peer_for(identity: str) -> str:
     raise ValueError("unknown_identity")
 
 
+def first_leader_for(sid: str, params_hash: str, t_q: str) -> str:
+    """Public first OPEN sender for block 1 (PRISM FIRST: 0=Alice, 1=Bob)."""
+
+    digest = hash_ce1(["IAQD-FIRST", sid, params_hash, t_q])
+    return ID_A if int(digest[:2], 16) % 2 == 0 else ID_B
+
+
+def leader_for_block_id(sid: str, params_hash: str, t_q: str, j: int) -> str:
+    """OPEN leader of block j: PRISM mod(FIRST + j - 1, 2) alternation."""
+
+    if isinstance(j, bool) or not isinstance(j, int) or j <= 0:
+        raise ValueError("block_index_must_be_positive")
+    first = first_leader_for(sid, params_hash, t_q)
+    return first if j % 2 == 1 else peer_for(first)
+
+
 @dataclass
 class LocalKeys:
-    ack: bytes
-    dist: bytes
-    mac_a: bytes
-    mac_b: bytes
-    conf_a: bytes
-    conf_b: bytes
-    otp_a: bytes
-    otp_b: bytes
+    ack: bytes = field(repr=False)
+    dist: bytes = field(repr=False)
+    mac_a: bytes = field(repr=False)
+    mac_b: bytes = field(repr=False)
+    conf_a: bytes = field(repr=False)
+    conf_b: bytes = field(repr=False)
+    otp_a: bytes = field(repr=False)
+    otp_b: bytes = field(repr=False)
     key_handle: str
     counters: dict[str, int] = field(default_factory=dict)
+    # Logical OTP bit length (2n).  The stored otp_a/otp_b byte strings are
+    # ceil(otp_valid_bits / 8) bytes long; only the last otp_valid_bits bits
+    # are part of the OTP keystream and any high padding bits never enter XOR.
+    otp_valid_bits: int = 0
 
     def count(self, name: str) -> None:
         self.counters[name] = self.counters.get(name, 0) + 1
@@ -447,8 +480,23 @@ class LocalKeys:
     def otp_for(self, sender: str) -> bytes:
         return self.otp_a if sender == ID_A else self.otp_b
 
+    def otp_bits_for(self, sender: str, valid_bits: int) -> str:
+        """Return exactly ``valid_bits`` OTP bits (2n), excluding padding."""
+
+        if isinstance(valid_bits, bool) or not isinstance(valid_bits, int) or valid_bits <= 0:
+            raise ValueError("otp_valid_bits_invalid")
+        if self.otp_valid_bits != valid_bits:
+            raise ValueError("otp_valid_bits_mismatch")
+        key = self.otp_for(sender)
+        expected_bytes = max(1, math.ceil(valid_bits / 8))
+        if len(key) != expected_bytes:
+            raise ValueError("otp_storage_length_invalid")
+        return _key_bits(key, valid_bits)
+
 
 def _expand(master: bytes, sid: str, label: str, length: int) -> bytes:
+    if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+        raise ValueError("kdf_length_invalid")
     output = bytearray()
     counter = 1
     while len(output) < length:
@@ -457,23 +505,115 @@ def _expand(master: bytes, sid: str, label: str, length: int) -> bytes:
     return bytes(output[:length])
 
 
-def derive_local_keys(master: bytes, sid: str, message_bits: int) -> LocalKeys:
+def _fixed_key_bytes(key_bits: int) -> int:
+    if isinstance(key_bits, bool) or not isinstance(key_bits, int) or key_bits <= 0 or key_bits % 8:
+        raise ValueError("key_bits_must_be_positive_multiple_of_8")
+    return key_bits // 8
+
+
+def derive_local_keys(master: bytes, sid: str, message_bits: int, key_bits: int = 256) -> LocalKeys:
+    """Derive fixed-purpose keys from key_bits and a 2n-bit logical OTP."""
+
+    if isinstance(message_bits, bool) or not isinstance(message_bits, int) or message_bits <= 0 or message_bits % 2:
+        raise ValueError("message_bits_must_be_positive_even")
+    key_bytes = _fixed_key_bytes(key_bits)
     otp_bytes = max(1, math.ceil(message_bits / 8))
     return LocalKeys(
-        ack=_expand(master, sid, "K_ack", 32),
-        dist=_expand(master, sid, "K_dist", 32),
-        mac_a=_expand(master, sid, "K_A_mac", 32),
-        mac_b=_expand(master, sid, "K_B_mac", 32),
-        conf_a=_expand(master, sid, "K_A_conf", 32),
-        conf_b=_expand(master, sid, "K_B_conf", 32),
+        ack=_expand(master, sid, "K_ack", key_bytes),
+        dist=_expand(master, sid, "K_dist", key_bytes),
+        mac_a=_expand(master, sid, "K_A_mac", key_bytes),
+        mac_b=_expand(master, sid, "K_B_mac", key_bytes),
+        conf_a=_expand(master, sid, "K_A_conf", key_bytes),
+        conf_b=_expand(master, sid, "K_B_conf", key_bytes),
         otp_a=_expand(master, sid, "K_A_otp", otp_bytes),
         otp_b=_expand(master, sid, "K_B_otp", otp_bytes),
         key_handle=secrets.token_hex(16),
+        otp_valid_bits=message_bits,
     )
 
 
 def _key_bits(key: bytes, length: int) -> str:
     return f"{int.from_bytes(key, 'big'):0{8 * len(key)}b}"[-length:]
+
+
+class _SystemDecoyRandomSource:
+    """Default decoy random source backed by the OS CSPRNG through ``secrets``."""
+
+    def token_bytes(self, length: int) -> bytes:
+        if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+            raise ValueError("random_byte_length_invalid")
+        return secrets.token_bytes(length)
+
+
+def _decoy_randbelow(source: Any, bound: int) -> int:
+    """Uniform integer in [0, bound) using rejection sampling over source bytes."""
+
+    if isinstance(bound, bool) or not isinstance(bound, int) or bound <= 0:
+        raise ValueError("decoy_random_bound_invalid")
+    if bound == 1:
+        return 0
+    bits = (bound - 1).bit_length()
+    nbytes = (bits + 7) // 8
+    mask = (1 << bits) - 1
+    while True:
+        raw = source.token_bytes(nbytes)
+        if not isinstance(raw, (bytes, bytearray)) or len(raw) != nbytes:
+            raise ValueError("decoy_random_source_contract_invalid")
+        value = int.from_bytes(raw, "big") & mask
+        if value < bound:
+            return value
+
+
+def _decoy_random_bits(source: Any, count: int) -> str:
+    """Consume ceil(count/8) random bytes and return exactly ``count`` bits."""
+
+    if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+        raise ValueError("decoy_random_bit_count_invalid")
+    nbytes = (count + 7) // 8
+    raw = source.token_bytes(nbytes)
+    if not isinstance(raw, (bytes, bytearray)) or len(raw) != nbytes:
+        raise ValueError("decoy_random_source_contract_invalid")
+    return f"{int.from_bytes(raw, 'big'):0{8 * nbytes}b}"[-count:]
+
+
+def build_decoy_disclosure_from_source(source: Any, n_blocks: int, ell: int) -> dict[str, Any]:
+    """Build the unchanged two-sequence decoy disclosure from ``source`` bytes.
+
+    Each sequence draws ``ell`` uniformly distinct positions from
+    ``range(n_blocks + ell)`` and exactly ``2 * ell`` random bits for the
+    ``ell`` (basis, state) symbols.  Padding bits inside the last random byte
+    are ignored.  Production calls this with the OS-CSPRNG-backed default
+    source; deterministic sources are only passed explicitly by tests.
+    """
+
+    if isinstance(n_blocks, bool) or not isinstance(n_blocks, int) or n_blocks <= 0:
+        raise ValueError("n_blocks_must_be_positive")
+    if isinstance(ell, bool) or not isinstance(ell, int) or ell <= 0:
+        raise ValueError("ell_must_be_positive")
+    population = n_blocks + ell
+
+    def typed_list(element_type: str, values: list[Any]) -> dict[str, Any]:
+        return {"length": len(values), "element_type": element_type, "values": values}
+
+    disclosure: dict[str, Any] = {}
+    for sequence in ("S3", "S4"):
+        pool = list(range(population))
+        for index in range(ell):
+            swap = index + _decoy_randbelow(source, population - index)
+            pool[index], pool[swap] = pool[swap], pool[index]
+        positions = sorted(pool[:ell])
+        bits = _decoy_random_bits(source, 2 * ell)
+        bases: list[str] = []
+        states: list[int] = []
+        for index in range(ell):
+            basis_bit = bits[2 * index]
+            state_bit = bits[2 * index + 1]
+            bases.append("X" if basis_bit == "1" else "Z")
+            states.append(int(state_bit))
+        disclosure[f"positions_{sequence}"] = typed_list("uint32", positions)
+        disclosure[f"bases_{sequence}"] = typed_list("BB84_basis", bases)
+        disclosure[f"states_{sequence}"] = typed_list("BB84_bit", states)
+    return disclosure
 
 
 @dataclass
@@ -766,7 +906,7 @@ def _try_recover(state: PartyState) -> None:
     if state.mode == RELEASE and len(state.peer_mask_bits) != state.message_bits:
         return
     peer_identity = state.peer_identity
-    otp = _key_bits(state.keys.otp_for(peer_identity), state.message_bits)
+    otp = state.keys.otp_bits_for(peer_identity, state.message_bits)
     values = [state.ciphertexts[peer_role], otp]
     if state.mode == RELEASE:
         values.append(state.peer_mask_bits)
@@ -968,10 +1108,25 @@ def validate_record(raw_record: bytes, receiver_state: PartyState) -> Validation
             )
             if not hmac.compare_digest(actual_commitment, state.peer_commit_set[j]["d_j"]):
                 raise ValueError("commitment_opening_mismatch")
+            # Alternating sender-turn rule (PRISM FIRST + mod(FIRST+j-1,2)):
+            # the block leader opens before its own block is accepted locally
+            # (peer accepted j-1), and the follower opens only after sending
+            # its own block j.  A sender violating this turn is rejected and
+            # never increments V, accepted indices or release progress.
+            leader = leader_for_block_id(state.sid, state.params_hash, str(state.t_q), j)
+            if str(hdr["sender"]) == leader:
+                if len(state.own_open_sent) != j - 1:
+                    raise ValueError("opening_sender_turn_invalid")
+            elif len(state.own_open_sent) != j:
+                raise ValueError("opening_sender_turn_invalid")
             updates.update({"opening_j": j, "opening_u": u_j, "opening_chunk": chunk})
         elif record_type == "CONFIRM":
             if payload["message_bits"] != state.message_bits or payload["confirm_label"] != "FULL-RECOVERY":
                 raise ValueError("confirmation_payload_invalid")
+            # Ordered-processing premise: the receiver must already have
+            # completed its prior transcript steps and local recovery.  There
+            # is no pending queue; an early CONFIRM is rejected and _reject
+            # terminates this local session instead of caching it for retry.
             if state.recovered_peer_message is None:
                 raise ValueError("confirmation_before_recovery")
             if state.mode == RELEASE and (
@@ -1073,6 +1228,8 @@ class IAQDSession:
         qber_threshold_num: int = 11,
         qber_threshold_den: int = 100,
         conf_tag_bits: int = 128,
+        key_bits: int = 256,
+        decoy_random_source: Any | None = None,
         quantum_blocks: Sequence[dict[str, Any]] | None = None,
     ):
         if len(message_a) != len(message_b) or not message_a or len(message_a) % 2:
@@ -1088,7 +1245,13 @@ class IAQDSession:
             qber_threshold_num=qber_threshold_num,
             qber_threshold_den=qber_threshold_den,
             conf_tag_bits=conf_tag_bits,
+            key_bits=key_bits,
         )
+        if decoy_random_source is None:
+            decoy_random_source = _SystemDecoyRandomSource()
+        if not callable(getattr(decoy_random_source, "token_bytes", None)):
+            raise ValueError("decoy_random_source_must_provide_token_bytes")
+        self.decoy_random_source = decoy_random_source
         self.params_hash = hash_ce1(self.params)
         self.nonce_a = secrets.token_bytes(16)
         self.nonce_b = secrets.token_bytes(16)
@@ -1119,8 +1282,8 @@ class IAQDSession:
         # Ideal authenticated KE fixture: equality is provided by KE, while the
         # application sees only separate local outputs and fresh key handles.
         master = secrets.token_bytes(32)
-        keys_a = derive_local_keys(master, self.sid, len(message_a))
-        keys_b = derive_local_keys(master, self.sid, len(message_a))
+        keys_a = derive_local_keys(master, self.sid, len(message_a), key_bits=int(self.params["key_bits"]))
+        keys_b = derive_local_keys(master, self.sid, len(message_a), key_bits=int(self.params["key_bits"]))
         self.alice = PartyState(
             identity=ID_A,
             peer_identity=ID_B,
@@ -1277,7 +1440,9 @@ class IAQDSession:
         self._require_active(state)
         if not state.qrecv_accepted or state.next_send_seq != 0:
             raise ProtocolViolation("decoy_requires_locally_verified_qrecv")
-        disclosure = build_complete_decoy_disclosure(secrets.randbits(64), int(self.params["n"]), int(self.params["ell"]))
+        disclosure = build_decoy_disclosure_from_source(
+            self.decoy_random_source, int(self.params["n"]), int(self.params["ell"])
+        )
         payload = {
             "batch": 0,
             "h_ack": state.public_hashes["h_ack"],
@@ -1358,7 +1523,7 @@ class IAQDSession:
             return state.ciphertexts[role]
         if "tilde_own" not in state.quantum_view:
             raise ProtocolViolation("dialogue_requires_local_quantum_result")
-        otp = _key_bits(state.keys.otp_for(state.identity), state.message_bits)
+        otp = state.keys.otp_bits_for(state.identity, state.message_bits)
         values = [state.quantum_view["tilde_own"], otp]
         if state.mode == RELEASE:
             if "own_mask" not in state.private_local:
@@ -1460,8 +1625,7 @@ class IAQDSession:
     def first_leader(self) -> str:
         if self.alice.t_q is None:
             raise ProtocolViolation("leader_requires_tq")
-        digest = hash_ce1(["IAQD-FIRST", self.sid, self.params_hash, self.alice.t_q])
-        return ID_A if int(digest[:2], 16) % 2 == 0 else ID_B
+        return first_leader_for(self.sid, self.params_hash, self.alice.t_q)
 
     def leader_for_block(self, j: int) -> str:
         first = self.first_leader()

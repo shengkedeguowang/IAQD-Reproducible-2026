@@ -4,4 +4,7 @@ __pycache__/
 *.py[cod]
 *.log
 artifacts/
-
+outputs/
+reports/
+.DS_Store
+Thumbs.db

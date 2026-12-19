@@ -1,0 +1,993 @@
+\documentclass[ASNA,twocolumn]{USG}
+
+\usepackage{mathtools}
+\usepackage{array}
+\usepackage{placeins}
+\usepackage{xcolor}
+\IfFileExists{microtype.sty}{\usepackage{microtype}}{}
+
+% Wiley/AQT table typography: use the template's table font consistently.
+\AtBeginEnvironment{tabular}{\tablebodyfont}
+\AtBeginEnvironment{tabular*}{\tablebodyfont}
+\AtBeginEnvironment{tabularx}{\tablebodyfont}
+
+\graphicspath{{./images/}{./figures/}}
+\emergencystretch=1.5em
+\allowdisplaybreaks[2]
+
+% Reviewer-requested changes are marked in red for revision tracking.
+\newif\ifshowrevisions
+\showrevisionstrue
+\DeclareRobustCommand{\rev}[1]{\ifshowrevisions\textcolor{red}{#1}\else#1\fi}
+
+\newcommand{\bits}{\{0,1\}}
+\newcommand{\negl}{\operatorname{negl}}
+\newcommand{\Adv}{\operatorname{Adv}}
+\newcommand{\Prb}{\Pr}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\sid}{\mathsf{sid}}
+\newcommand{\prot}{\mathsf{AQD\mbox{-}IAQD}}
+\newcommand{\concat}{\mathbin{\|}}
+\newcommand{\abort}{\bot}
+\input{generated/paper_numbers_integrated.tex}
+
+\articletype{RESEARCH ARTICLE}
+\journal{Advanced Quantum Technologies}
+\volume{0}
+\copyyear{2026}
+\startpage{1}
+\articledoi{}
+
+% Publication dates, DOI, volume, and pagination are assigned by Wiley at production.
+% Suppress the empty placeholder blocks in the submitted manuscript.
+\historydates{}
+\makeatletter
+\def\oddfoot@titlepage@info{}
+\let\evenfoot@titlepage@info\oddfoot@titlepage@info
+\makeatother
+
+\begin{document}
+
+\title{Cryptanalysis and Improvement of an Authenticated Quantum Dialogue Protocol over a One-Way Quantum Channel}
+\author[1]{Zhi Li}[https://orcid.org/0009-0001-6366-7799]
+\author[1]{Yongfeng Dai}[https://orcid.org/0009-0003-1476-903X]
+\author[1]{Xin Huang}[][*]
+\authormark{LI AND HUANG}
+\titlemark{CRYPTANALYSIS AND IMPROVEMENT OF AN AQD PROTOCOL}
+
+\address{\orgdiv{College of Computer Science and Technology (College of Data Science), }%
+\orgname{Taiyuan University of Technology, }%
+\orgaddress{\state{Taiyuan, }\country{China}}}
+
+\corres{Xin Huang (\email{huangxin@tyut.edu.cn})}
+
+\keywords{authenticated quantum dialogue | cryptanalysis | game-based security | bounded release}
+
+\abstract[ABSTRACT]{\rev{An authenticated quantum dialogue (AQD) protocol based on six-particle cluster states and a one-way quantum channel enables two parties to exchange secret messages through a single transmission of a quantum sequence. Security analysis shows, however, that publicly disclosed message hashes reveal message-equality relations and enable dictionary attacks on low-entropy messages, a malicious participant can exploit the release order to launch an early-abort attack, and the arguments for key derivation and quantum-attack detection are incomplete. Accordingly, an improved AQD (IAQD) protocol is presented; it retains the original quantum communication structure while redesigning session binding, record authentication, and message release. A game-based analysis bounds the adversarial advantages for basic-mode transcript privacy, record authentication, and replay resistance with both parties uncorrupted. The privacy bound is conditional on a joint-state trace-distance bound $\varepsilon_{\mathrm{QDist}}$ for quantum distribution. Progressive release bounds the honest party's opening-bit lead by $\lambda$ even against a malicious peer. Qiskit simulations and probabilistic model checking support the predicted circuit and protocol behavior within the examined models and parameter ranges.}}
+
+\maketitle
+% Keep inter-paragraph and float spacing natural in two-column layout.
+\raggedbottom
+% Keep float-to-text spacing compact without changing caption typography.
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Quantum dialogue (QD) enables two participants to exchange secret messages within a single protocol execution. Nguyen was among the first to propose a QD protocol based on entangled states, thereby establishing a basic framework for bidirectional quantum secure communication~\citep{nguyen2004qd}. Man et al. subsequently showed that this protocol was vulnerable to intercept--resend attacks and improved it by randomizing the measurement basis~\citep{man2005revisited}; Ji et al. constructed a QD protocol using single-photon sequences~\citep{ji2006single}; and Xia et al. achieved bidirectional message transmission using nonmaximally entangled states and entanglement swapping~\citep{xia2007nonmax}. Collectively, these studies advanced QD from its initial entanglement-based design toward bidirectional communication protocols that employ diverse quantum resources and encoding methods.
+
+As research progressed, the security objectives of QD expanded from message exchange and eavesdropping detection to identity authentication and message integrity. Authenticated quantum dialogue was subsequently introduced to prevent forgery, impersonation, and tampering with classical messages. Naseri constructed a quantum secure dialogue protocol using an authentication key~\citep{naseri2011auth}; Shen et al. implemented participant authentication based on Bell states, although Lin et al. later demonstrated that the scheme remained vulnerable to man-in-the-middle attacks~\citep{shen2013auth,lin2013mitm}. Measurement-device-independent architectures, dedicated authentication functions, dictionary encoding, and data exchange in cloud environments were later incorporated into QD to strengthen identity authentication and broaden its application scope~\citep{maitra2017mdi,feng2021auth,meng2023cloud}.
+
+Alongside continued security improvements, QD protocols have also been optimized for transmission performance. Many early QD protocols relied on bidirectional or round-trip transmission of quantum particles between participants, potentially increasing channel loss, accumulated noise, quantum-state decoherence, and exposure to implementation attacks. To reduce quantum communication complexity, Ye et al., Kao et al., and Zhu et al. developed one-way QD schemes based on logical Bell states, cluster states, and one-step interaction, respectively~\citep{ye2015oneway,kao2017controlled,zhu2024onestep}.
+
+\rev{Recent work on QD with untrusted measurement devices combines entanglement swapping with phase encoding and mutual identity authentication~\citep{zhang2024mdi,gu2025mdi}. Other designs use photons with two degrees of freedom for semi-quantum dialogue, Bell states of higher dimension for authenticated dialogue, and triangle-star cluster states for multiparty communication~\citep{feng2026sqdialogue,liu2026dbell,zheng2026triangle}. Related work on hierarchical secret sharing uses multipartite correlations to control reconstruction~\citep{zhou2026hqss}. In two-party dialogue, both parties must recover a message, making the authentication and timing of classical disclosures central to the exchange.}
+
+More recently, motivated by the joint requirements of one-way transmission and identity authentication, Zhang et al. proposed an authenticated quantum dialogue (AQD) protocol based on six-particle cluster states and a one-way quantum channel~\citep{zhang2025aqd}. The scheme requires only one unidirectional transmission of a quantum sequence and incorporates identity-authentication and result-verification mechanisms, thereby offering advantages in communication complexity, transmission efficiency, and functionality. The original study also used IBM Qiskit and probabilistic modeling to verify the feasibility of the quantum circuit and evaluate its behavior in noisy environments.
+
+Our analysis nevertheless shows that the public message hashes in the original protocol reveal message-equality relations and expose low-entropy messages to offline dictionary recovery. Moreover, the asymmetric message-release order allows a malicious participant to abort after learning the other party's message, resulting in an unfair exchange. The original scheme also contains proof gaps concerning key derivation, the detection probability of intercept--measure--resend attacks, and the analysis of entangle--measure attacks. These issues arise primarily in the classical transcript, interaction timing, and security arguments; exploiting them does not require disrupting the six-particle cluster states or directly compromising the quantum channel.
+
+The issues exposed by this protocol are not isolated; they represent common security challenges for related QD protocols. Previous studies have shown that correlations between public classical information and secret messages can leak information even when the quantum channel itself remains uncompromised~\citep{gao2008revisiting,liu2019revising,ye2022dialogue}. If the authentication mechanism does not fully bind participant identities, message directions, and the session context, the protocol may remain vulnerable to man-in-the-middle attacks or tampering with classical messages~\citep{shen2013auth,lin2013mitm}. Furthermore, a legitimate insider may exploit its keys and local measurement outcomes to deviate from the prescribed protocol and disrupt its execution~\citep{zhang2025dishonest}. These observations identify three central questions for assessing QD security: Does the public transcript leak information about the secret messages? Does authentication bind the complete session context? Does the message-release order create an asymmetric information advantage?
+
+Quantum key distribution (QKD) has evolved from analyses of specific attacks to composable security proofs with explicit adversarial capabilities, security parameters, and ideal functionalities~\citep{shor2000simple,portmann2014qkd}. Recent work on quantum signatures has likewise begun to define attack interfaces and winning conditions through security games and to reduce protocol security to underlying cryptographic components or quantum-mechanical properties~\citep{zhang2026qbs}. By contrast, many existing QD studies still argue security primarily by enumerating known attacks and their detection probabilities, without providing a unified game-based characterization. QD protocols therefore require explicit game-based security models and cryptographic reduction proofs.
+
+\rev{To address these issues, this paper analyzes and reproduces the message-leakage and early-abort attacks against the AQD protocol and clarifies the proof gaps in its key-derivation and quantum-attack-detection arguments. We then propose an improved authenticated quantum dialogue (IAQD) protocol that retains the six-particle cluster-state structure and one-way quantum transmission. We develop a game-based security model and derive conditional upper bounds on basic-mode transcript privacy, record authentication, and replay resistance against external adversaries. The privacy proof assumes the joint-state bound $\varepsilon_{\mathrm{QDist}}$ in Remark~\ref{rem:qdist}. We also prove $\lambda$-bounded release by induction over local event prefixes. Finally, quantum-circuit simulations, probabilistic experiments, and model checking corroborate the security problems in the original protocol and the behavior of IAQD.}
+
+The remainder of this paper is organized as follows. Section~\ref{sec:review} reviews the AQD protocol. Section~\ref{sec:cryptanalysis} analyzes its security problems. Section~\ref{sec:iaqd} presents IAQD and its security model. Section~\ref{sec:security} provides the security analysis and simulation-based validation of the improved protocol. Section~\ref{sec:discussion} concludes the paper.
+
+\section{Review of the AQD Protocol}
+\label{sec:review}
+
+\subsection{Participants and Quantum Resources}
+
+The AQD protocol proposed by Zhang et al.~\citep{zhang2025aqd} involves two communicating parties, Alice and Bob. They hold the classical secret messages
+$A=(a_1,\ldots,a_n)$ and $B=(b_1,\ldots,b_n)$, respectively, where
+$n$ is the number of two-bit message blocks, $i\in\{1,\ldots,n\}$, and $a_i,b_i\in\{00,01,10,11\}$. They also share an authentication key $K$ in advance.
+
+Let $s_i^j$ denote the $j$th qubit of the $i$th cluster state and let $S_j=(s_1^j,\ldots,s_n^j)$ denote the corresponding particle sequence. Alice prepares the six-particle cluster states and retains $S_1$, $S_2$, $S_5$, and $S_6$; Bob receives $S'_3$ and $S'_4$ through the one-way quantum channel from Alice to Bob. The quantum sequences are transmitted only once, and all subsequent encoding operations and measurements are performed locally. The classical channel carries receipt acknowledgments, decoy-state disclosures, ciphertexts, and result-verification data.
+
+The four Bell states are defined as
+\begin{align}
+|\phi_{00}\rangle&=(|00\rangle+|11\rangle)/\sqrt{2},\nonumber\\
+|\phi_{10}\rangle&=(|00\rangle-|11\rangle)/\sqrt{2},\nonumber\\
+|\phi_{01}\rangle&=(|01\rangle+|10\rangle)/\sqrt{2},\nonumber\\
+|\phi_{11}\rangle&=(|01\rangle-|10\rangle)/\sqrt{2}.
+\label{eq:bell}
+\end{align}
+The two types of six-particle cluster states used in the original protocol can be expressed in the Bell basis as
+\begin{align}
+|\varphi_1\rangle_{123456}=\frac{1}{2}\big(&
+ |\phi_{00}\rangle_{12}|\phi_{00}\rangle_{34}|\phi_{01}\rangle_{56}\nonumber\\
+&+|\phi_{00}\rangle_{12}|\phi_{01}\rangle_{34}|\phi_{10}\rangle_{56}\nonumber\\
+&-|\phi_{11}\rangle_{12}|\phi_{10}\rangle_{34}|\phi_{01}\rangle_{56}\nonumber\\
+&-|\phi_{11}\rangle_{12}|\phi_{11}\rangle_{34}|\phi_{10}\rangle_{56}\big),
+\label{eq:phi1}\\
+|\varphi_2\rangle_{123456}=\frac{1}{2}\big(&
+ |\phi_{01}\rangle_{12}|\phi_{00}\rangle_{34}|\phi_{01}\rangle_{56}\nonumber\\
+&+|\phi_{01}\rangle_{12}|\phi_{01}\rangle_{34}|\phi_{10}\rangle_{56}\nonumber\\
+&+|\phi_{10}\rangle_{12}|\phi_{10}\rangle_{34}|\phi_{01}\rangle_{56}\nonumber\\
+&+|\phi_{10}\rangle_{12}|\phi_{11}\rangle_{34}|\phi_{10}\rangle_{56}\big).
+\label{eq:phi2}
+\end{align}
+
+\rev{Tracing out particles $1,2,5,6$ from either six-particle cluster state gives the same reduced state on particles $(3,4)$:}
+\begin{equation}
+\rev{\rho_{34}=\frac{1}{4}\sum_{x\in\{00,01,10,11\}}}
+\rev{|\phi_x\rangle\langle\phi_x|=\frac{I_4}{4}.}
+\label{eq:rho34}
+\end{equation}
+\rev{The marginal state is unchanged by any local Pauli encoding on particle 3. Thus the unconditioned subsystem alone does not distinguish these encodings, although a Bell measurement can reveal a Bell label. This marginal property does not establish security against an adversary holding additional quantum systems or exploiting transcript correlations.}
+
+The mapping from two-bit message blocks to single-qubit operations is
+\begin{align}
+U_{00}&=I, & U_{01}&=X,\nonumber\\
+U_{10}&=Z, & U_{11}&=iY.
+\label{eq:pauli-map}
+\end{align}
+where $I$ is the identity operator and $X$, $Y$, and $Z$ are the Pauli operators.
+Let $H$ denote the one-way hash function used by the original protocol, let $\concat$ denote concatenation, and let $E_k$ and $D_k$ denote one-time-pad encryption and decryption, respectively. With $\oplus$ denoting bitwise exclusive OR, these operations satisfy
+\begin{equation}
+E_k(X)=D_k(X)=X\oplus k.
+\label{eq:orig-otp}
+\end{equation}
+
+\subsection{Cluster-State Correlations and Encoding Rules}
+
+The essential feature of Eqs.~\eqref{eq:phi1}--\eqref{eq:phi2} is not the computational-basis amplitudes themselves but the correlations among the Bell labels of particle pairs $(1,2)$, $(3,4)$, and $(5,6)$. Let their Bell labels be $x_{12},x_{34},x_{56}\in\{00,01,10,11\}$, respectively. The nonzero terms are listed in Table~\ref{tab:cluster-correlation}.
+
+\begin{table}[!tbp]
+\centering
+\caption{Bell-label correlations of the two six-particle cluster states}
+\label{tab:cluster-correlation}
+\tablebodyfont
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+{\tablecolheadfont Initial state} & {\tablecolheadfont Term} & {\tablecolheadfont $x_{12}$} & {\tablecolheadfont $x_{34}$} & {\tablecolheadfont $x_{56}$} \\
+\midrule
+$|\varphi_1\rangle$ & 1 & 00 & 00 & 01 \\
+ & 2 & 00 & 01 & 10 \\
+ & 3 & 11 & 10 & 01 \\
+ & 4 & 11 & 11 & 10 \\
+$|\varphi_2\rangle$ & 1 & 01 & 00 & 01 \\
+ & 2 & 01 & 01 & 10 \\
+ & 3 & 10 & 10 & 01 \\
+ & 4 & 10 & 11 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+If $U_z$ is applied to the first particle of a Bell pair, then, up to a global phase,
+\begin{equation}
+\begin{gathered}
+(U_z\otimes I)|\phi_x\rangle\equiv|\phi_{x\oplus z}\rangle,\\
+x,z\in\{00,01,10,11\}.
+\end{gathered}
+\label{eq:bell-xor}
+\end{equation}
+Equation~\eqref{eq:bell-xor} gives an algebraic representation of the original protocol's encoding table: if the Bell label before encoding is $m$ and the measurement after applying $U_z$ yields $\widetilde m$, then the encoded message satisfies $z=m\oplus\widetilde m$. Accordingly, the original protocol denotes the correlated labels before Bob's and Alice's encoding operations by $M_B$ and $M_A$, respectively, and the Bell-measurement labels after encoding by $\widetilde M_B$ and $\widetilde M_A$, respectively. The two messages are recovered as
+\begin{equation}
+\begin{aligned}
+B &= M_B\oplus\widetilde M_B,\\
+A &= M_A\oplus\widetilde M_A.
+\end{aligned}
+\label{eq:orig-recovery}
+\end{equation}
+
+\rev{Bob and Alice encode their respective two-bit blocks locally on $s_i^3$ and $s_i^5$, and are recovered using the corresponding Bell-measurement outcomes and cluster-state correlations. Thus, the bidirectional message exchange should not be interpreted as four classical bits being transmitted through subsystem $(3,4)$ alone.}
+
+\subsection{Protocol Procedure}
+
+\rev{Table~\ref{tab:notation} summarizes the principal notations used in the protocol description and subsequent security analysis.}
+
+The original protocol proceeds as follows.
+
+\begin{enumerate}[\bfseries Step 1.]
+  \item Alice independently and uniformly prepares $n$ copies of either $|\varphi_1\rangle$ or $|\varphi_2\rangle$. For each $j\in\{1,\ldots,6\}$, the $j$th qubits of these cluster states form the sequence $S_j$ defined above.
+  \item Alice randomly selects decoy qubits (called detection particles in the original paper) from $\{|0\rangle,|1\rangle,|+\rangle,|-\rangle\}$, where $|\pm\rangle=(|0\rangle\pm|1\rangle)/\sqrt{2}$, and inserts them into $S_3$ and $S_4$, producing $S'_3$ and $S'_4$, which she sends to Bob over the one-way quantum channel. In the analyses below, $\ell$ denotes the number of decoy qubits inserted into each sequence.
+  \item After Bob reports receipt, Alice discloses the positions, preparation bases, and initial states of the decoy qubits. Bob measures them in the disclosed bases and aborts if the estimated quantum bit error rate (QBER) exceeds the threshold; otherwise, he removes the decoy qubits. Alice performs Bell-basis measurements on each pair $(S_1,S_2)$.
+  \item For each $i$, Bob applies $U_{b_i}$ to particle $s_i^3$ according to $b_i$ and then performs a Bell-basis measurement on $(\widetilde{s_i^3},s_i^4)$, obtaining the string $\widetilde M_B$.
+  \item Bob infers $M_B$ from the initial cluster-state correlations, computes $K_b=H(K\concat M_B)$, and publishes
+  \begin{equation}
+      C_B=E_{K_b}(\widetilde M_B).
+      \label{eq:orig-cb}
+  \end{equation}
+  \item Alice applies $U_{a_i}$ to particle $s_i^5$ according to $a_i$ and performs a Bell-basis measurement on $(\widetilde{s_i^5},s_i^6)$, obtaining $\widetilde M_A$. Her measurement outcomes and the cluster-state correlations also enable her to determine $M_B$.
+  \item Alice infers $M_A$, computes $K_a=H(K\concat M_A)$, and publishes
+  \begin{equation}
+      C_A=E_{K_a}(\widetilde M_A).
+      \label{eq:orig-ca}
+  \end{equation}
+  \item Alice decrypts $C_B$ and computes $B=M_B\oplus\widetilde M_B$; Bob decrypts $C_A$ and computes $A=M_A\oplus\widetilde M_A$.
+  \item Alice and Bob publish $H(B)$ and $H(A)$, respectively, to verify the recovered messages.
+\end{enumerate}
+
+The original protocol transmits quantum states only in Step 2. To specify the object analyzed below, let $R_{\mathrm{recv}}$ denote the receipt notification and let $D_{\mathrm{decoy}}$ denote the disclosed positions, preparation bases, and initial states of the decoy qubits. A protocol execution then produces the public transcript
+\begin{equation}
+\begin{aligned}
+T_{\mathrm{orig}}=(&R_{\mathrm{recv}},D_{\mathrm{decoy}},C_B,C_A,\\
+&H(B),H(A)),
+\end{aligned}
+\label{eq:orig-transcript}
+\end{equation}
+whose most consequential release order is
+\begin{equation}
+C_B\longrightarrow C_A\longrightarrow\{H(B),H(A)\}.
+\label{eq:orig-release-order}
+\end{equation}
+Section~\ref{sec:cryptanalysis} analyzes this public transcript and the information available to each participant without changing the quantum circuit or the sequence of protocol steps described above.
+
+\begin{table}[!tbp]
+\centering
+\caption{\rev{Notation used in the protocol analysis}}
+\label{tab:notation}
+\tablebodyfont
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\columnwidth}{@{}>{$}l<{$}X@{}}
+\toprule
+\multicolumn{1}{c}{\rev{\tablecolheadfont Symbol}} & \rev{{\tablecolheadfont Description}} \\
+\midrule
+\rev{n} & \rev{Number of two-bit blocks in each message.} \\
+\rev{K} & \rev{Pre-shared authentication key in the original protocol.} \\
+\rev{H(\cdot)} & \rev{Hash function.} \\
+\rev{E_k,D_k} & \rev{Encryption and decryption under key $k$.} \\
+\rev{\sid,p_h} & \rev{Session identifier and parameter digest.} \\
+\rev{T_Q} & \rev{Final quantum-phase transcript digest.} \\
+\rev{\varepsilon_{\mathrm{QDist}}} & \rev{Assumed joint-state trace-distance bound.} \\
+\rev{A,B} & \rev{Alice's and Bob's secret messages.} \\
+\rev{a_i,b_i} & \rev{The $i$th two-bit message blocks.} \\
+\rev{M_A,M_B} & \rev{Correlated Bell labels before encoding.} \\
+\rev{m_P} & \rev{Secret message of party $P$ in the I8 confirmation input.} \\
+\rev{\widetilde M_A,\widetilde M_B} & \rev{Bell-measurement labels after encoding.} \\
+\rev{\ell} & \rev{Number of decoy qubits inserted into each sequence.} \\
+\rev{L=2\ell} & \rev{Total number of decoy qubits in both sequences.} \\
+\rev{q_{\mathrm{th}}} & \rev{QBER acceptance threshold.} \\
+\rev{\lambda} & \rev{Maximum permitted release lead in progressive-release mode.} \\
+\rev{r=\lceil 2n/\lambda\rceil} & \rev{Number of opening blocks.} \\
+\rev{u_j} & \rev{Length of the $j$th opening block.} \\
+\rev{S_H} & \rev{Distinct opening bits sent by the honest party.} \\
+\rev{V_H} & \rev{Distinct peer opening bits accepted as valid by the honest party.} \\
+\rev{\tau} & \rev{Local event index in the release analysis.} \\
+\rev{\tau_j} & \rev{Time immediately after Step $j$ of the original protocol.} \\
+\rev{t_{\mathrm{conf}}} & \rev{Confirmation-tag length in bits.} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Security Analysis of the AQD Protocol}
+\label{sec:cryptanalysis}
+
+This section demonstrates that the AQD protocol is vulnerable to both a public-message-digest attack and an early-abort attack. The original protocol also contains proof gaps in its key-derivation argument, intercept--measure--resend detection probability, and entangle--measure analysis, and it lacks constraints for session binding and transcript authentication. The first two issues are executable attacks, the next three are proof gaps, and the final issue is an omission from the protocol specification.
+
+\subsection{Failure of Transcript Privacy Caused by Public Message Digests}
+\label{sec:hash-leak}
+In the AQD scheme, Alice and Bob publish the deterministic message digests $H(B)$ and $H(A)$, respectively, to verify the recovered messages~\citep{zhang2025aqd}. These digests, however, incorporate neither a secret key nor per-session randomness, so any external observer can hash candidate messages and compare the results with the published values. A public digest therefore functions as a message-equality oracle. This vulnerability arises in the classical transcript and is independent of whether the adversary intercepts the quantum channel. It manifests in three forms: chosen-message distinguishability, cross-session linkability, and dictionary recovery of low-entropy messages.
+
+First, consider chosen-message distinguishability. The adversary selects two equal-length candidate messages $A_0$ and $A_1$ such that $H(A_0)\neq H(A_1)$. The challenger samples $b\in\{0,1\}$ uniformly, executes the protocol with $A_b$, and publishes $h=H(A_b)$. By computing $H(A_0)$ and $H(A_1)$ and comparing them with $h$, the adversary determines which message was used. Its success probability is therefore $1$. If privacy advantage is defined as
+\[
+\Adv=\left|\Pr[b'=b]-\frac{1}{2}\right|,
+\]
+then the attack has advantage $1/2$.
+
+Second, provided that hash collisions occur only with negligible probability, the same message produces the same digest in different sessions. Even if the adversary cannot recover the message itself, comparing public hashes reveals whether different sessions used the same message, thereby exposing message-repetition relations and communication patterns.
+
+When a secret message is drawn from a finite, enumerable, low-entropy set $\mathcal D$ and $H$ is collision-free on $\mathcal D$, the adversary can precompute the hashes of candidate messages and construct a lookup table. Let $\mathcal D_q$ be the set comprising the $q$ candidates with the highest prior probabilities. The exact recovery probability after testing is
+\begin{equation}
+P_{\mathrm{rec}}(q)
+ =\sum_{x\in\mathcal D_q}\Pr[A=x].
+\label{eq:dict}
+\end{equation}
+This probability depends on the prior distribution of the message and the adversary's query budget, rather than on the computational difficulty of hash inversion. Increasing the hash length reduces only the collision probability; it does not increase the min-entropy of the original message and therefore cannot eliminate these risks. Consequently, publishing $H(A)$ and $H(B)$ fails to provide transcript privacy.
+
+\subsection{Deterministic Early Abort and Failure of Strong Fairness}
+
+In Steps 5--9 of the AQD protocol, Bob publishes ciphertext $C_B$ before Alice sends ciphertext $C_A$~\citep{zhang2025aqd}. The original scheme does not define a fair-exchange security game or its winning condition. If strong fairness is additionally required, this release order creates an early-abort window in favor of a malicious Alice. The attack is carried out by an insider who possesses a legitimate key and local measurement outcomes; it is not a confidentiality attack by an external eavesdropper against the quantum channel. Let \rev{$\tau_j$} denote the time immediately after Step $j$. Table~\ref{tab:knowledge-evolution} summarizes the information relevant to recovering the other party's message at each critical time and underpins the early-abort attack described below.
+
+\begin{table}[!tbp]
+\centering
+\caption{Evolution of information within the early-abort window}
+\label{tab:knowledge-evolution}
+\tablebodyfont
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{
+  @{}
+  >{\centering\arraybackslash}p{1.35cm}
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X
+  @{}
+}
+\toprule
+{\tablecolheadfont Time (public value)} & {\tablecolheadfont Alice's state} & {\tablecolheadfont Bob's state} \\
+\midrule
+\rev{$\tau_5$} ($C_B$)
+& Does not yet have the complete $M_B$
+& Holds $M_B,\widetilde M_B,K_b$ \\
+
+\rev{$\tau_6$} (none)
+& Can recover $B$ from $M_B,C_B,K$
+& Still lacks $C_A,\widetilde M_A$ \\
+
+\rev{$\tau_7$} ($C_A$)
+& Has recovered $B$ and could have aborted earlier
+& Can recover $A$ only after receiving $C_A$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Specifically, Bob publishes $C_B$ in Step 5. After completing her Bell-basis measurement in Step 6, Alice obtains $M_B$ and computes
+$K_b=H(K\concat M_B)$. She decrypts $C_B$ to obtain $\widetilde M_B$ and then uses
+$B=M_B\oplus\widetilde M_B$ to recover Bob's secret message. At this point, Alice has not yet sent $C_A$ and can therefore terminate the protocol. Without $C_A$, Bob cannot recover $A$ as specified by the original protocol; if the protocol terminates the session after a timeout, Bob ultimately outputs the abort symbol $\abort$. Thus, when the quantum-distribution test has passed, execution has reached Step 6, and the channel is noiseless, a malicious Alice can deterministically cause
+\begin{equation}
+\Prb\!\left[
+\mathsf{Out}_A=B\wedge\mathsf{Out}_B=\abort
+\mid \mathsf{Reach}(\rev{\tau}_6),\mathsf{Pass}_{\mathrm{decoy}}
+\right]=1.
+\label{eq:unfair}
+\end{equation}
+Here $\mathsf{Out}_A$ and $\mathsf{Out}_B$ denote the parties' final outputs, \rev{$\mathsf{Reach}(\tau_6)$} denotes that execution reaches time \rev{$\tau_6$}, and $\mathsf{Pass}_{\mathrm{decoy}}$ denotes that the decoy test passes.
+
+\subsection{Insufficient Assumptions for Key Derivation}
+
+The AQD scheme uses $K_a=H(K\concat M_A)$ and $K_b=H(K\concat M_B)$ directly as one-time-pad masks but assumes only that $H$ is one-way~\citep{zhang2025aqd}. One-wayness characterizes the difficulty of recovering an input from its output; it does not guarantee that the output is uniform or computationally indistinguishable from a random value.
+
+For an integer $r\geq2$, let $G$ be a one-way function with an $(r-1)$-bit output, and define
+\begin{equation}
+H(x)=0\concat G(x).
+\end{equation}
+Inverting $H$ is at least as difficult as inverting $G$, so $H$ may remain one-way; nevertheless, its leading bit is always zero, and its output is plainly nonuniform. This counterexample shows that one-wayness implies neither pseudorandomness nor independence between $K_a$ and $K_b$ on related inputs.
+
+A one-time pad requires a mask that is uniform, secret, independent of the plaintext, and never reused~\citep{shannon1949}. If computationally secure stream encryption is used instead, an explicit pseudorandom function (PRF), pseudorandom generator (PRG), or key-derivation function (KDF) assumption is required. The original key-derivation argument is therefore insufficient, although this observation alone does not constitute a complete plaintext-recovery attack.
+
+\subsection{Correction to the Detection Probability of Intercept--Measure--Resend (IMR) Attacks}
+\label{sec:imr-correction}
+
+The AQD scheme gives $1-(1/2)^{2\ell}$ as the detection probability for an IMR attack~\citep{zhang2025aqd}, but this expression does not distinguish random-state replacement from measurement and resend in a randomly selected basis. We first assume that each decoy qubit is attacked independently, that there is no background noise, and that detection has zero tolerance. Here $\ell$ is the number of decoy qubits in each transmitted sequence, and $L=2\ell$ is their total number.
+
+If Eve independently replaces each qubit with a uniformly random Bennett--Brassard 1984 (BB84) state, the replacement state equals the original state with probability $1/4$, but the bit obtained in the correct basis disclosed by Alice agrees with the original bit with probability $1/2$. Hence,
+\begin{equation}
+\begin{aligned}
+P_{\mathrm{und}}^{\mathrm{replace}}&=(1/2)^L,\\
+P_{\mathrm{det}}^{\mathrm{replace}}&=1-(1/2)^L.
+\end{aligned}
+\label{eq:replace}
+\end{equation}
+If Eve measures in a randomly selected basis and resends the result, she selects the correct basis with probability $1/2$. If she selects the wrong basis, Bob still obtains the original bit with probability $1/2$. Thus, a single decoy qubit passes with probability $3/4$, and the overall detection probability is
+\begin{equation}
+\begin{aligned}
+P_{\mathrm{und}}^{\mathrm{IMR}}&=(3/4)^L,\\
+P_{\mathrm{det}}^{\mathrm{IMR}}&=1-(3/4)^L.
+\end{aligned}
+\label{eq:imr}
+\end{equation}
+Here $P_{\mathrm{und}}$ and $P_{\mathrm{det}}$ denote the undetected-attack and detection probabilities, respectively.
+
+These expressions show that the probability stated for the AQD scheme applies only when every qubit is replaced by a random state; it is not a general detection probability for random-basis IMR. Let $f$ denote the independent attack probability for each qubit. The zero-tolerance miss probabilities for random-state replacement and random-basis IMR are then $(1-f/2)^L$ and $(1-f/4)^L$, respectively. Let $p_e$ be the single-qubit error probability, $X$ the number of observed errors among the $L$ decoys, and $q_{\mathrm{th}}$ the QBER threshold. If the test accepts when $X\leq\lfloor Lq_{\mathrm{th}}\rfloor$, the independent model requires
+\[
+\Prb[X\leq\lfloor Lq_{\mathrm{th}}\rfloor]
+=\sum_{k=0}^{\lfloor Lq_{\mathrm{th}}\rfloor}
+\binom{L}{k}p_e^k(1-p_e)^{L-k},
+\]
+where $p_e=f/2$ for random-state replacement and $p_e=f/4$ for random-basis IMR in the absence of background noise. This binomial expression does not apply to correlated attacks.
+
+\subsection{Proof Gap in the Entangle--Measure (EM) Analysis and the Information--Disturbance Relation}
+\label{sec:em-gap}
+
+The EM analysis of the AQD scheme mainly eliminates bit-flip terms in the computational basis~\citep{zhang2025aqd}, but it does not fully prove that states in the conjugate basis also remain unchanged. Let $\theta\in[0,\pi/2]$ be the probe-coupling angle, let $|0_E\rangle$ and $|1_E\rangle$ be orthogonal ancilla basis states held by Eve, and let $U_\theta$ denote the following interaction, which does not flip computational-basis bits:
+\begin{align}
+U_\theta|0\rangle|0_E\rangle&=|0\rangle|0_E\rangle,\nonumber\\
+U_\theta|1\rangle|0_E\rangle&=|1\rangle\bigl(\cos\theta|0_E\rangle
++\sin\theta|1_E\rangle\bigr).
+\label{eq:probe}
+\end{align}
+Both output vectors are normalized, and their inner product is preserved because the signal states $|0\rangle$ and $|1\rangle$ are orthogonal. The map is therefore an isometry on $\operatorname{span}\{|0\rangle|0_E\rangle,|1\rangle|0_E\rangle\}$ and can be extended to a unitary operation on a larger ancillary space. The adversary may retain the output ancilla and defer the choice of measurement until the subsequent public transcript becomes available.
+This operation produces no bit flips in $Z$-basis decoy states but disturbs states in the $X$ basis. If the four BB84 states occur with equal probability, the average QBER is
+\begin{equation}
+Q(\theta)=\frac{1-\cos\theta}{4}.
+\label{eq:qbertheta}
+\end{equation}
+\rev{The conditional error rate for $X$-basis decoys is}
+\begin{equation}
+\rev{Q_X(\theta)=\frac{1-\cos\theta}{2}.}
+\label{eq:qber-x}
+\end{equation}
+The trace distance between the ancillary states corresponding to the two $Z$-basis bits is $\sin\theta$. Eve's optimal guessing probability under equal priors is therefore~\citep{helstrom1976}
+\begin{equation}
+P_{\mathrm{guess}}(\theta)=\frac{1+\sin\theta}{2}.
+\label{eq:helstrom}
+\end{equation}
+
+For $\theta>0$, Eve obtains more information than random guessing while introducing a disturbance in the conjugate basis; for $\theta=0$, her guessing probability reduces to $1/2$. This probe family shows that the absence of bit flips in the computational basis alone does not establish the implication ``no disturbance, no information.'' The analysis, however, does not cover general coherent attacks.
+
+\subsection{Missing Session Binding and Transcript Authentication}
+
+The original protocol does not explicitly bind the protocol version, participant identities, message direction, session nonce, negotiated parameters, or sequence number to classical records. Nor does it require Alice to disclose the decoy information only after verifying Bob's authenticated receipt acknowledgment~\citep{zhang2025aqd}. Consequently, when an adversary can schedule the classical channel, the protocol specification does not rule out replay, reflection, cross-session substitution, or premature disclosure of decoy information.
+
+This is an omission from the protocol specification. Addressing it requires explicit definitions of the authenticated inputs, partner sessions, message directions, sequence numbers, and the states entered upon receipt of duplicate or out-of-order records.
+
+\subsection{Supplementary Validation Results for the AQD Protocol}
+\label{sec:aqd-validation}
+
+Across 57 deterministic chosen-message, equality-detection, and dictionary-recovery tests, the success rate was $1$ and the advantage was $1/2$, attaining the maximum for binary distinguishing. The results show that the digests completely distinguish the candidates, reveal cross-session reuse, and uniquely identify a message whenever the enumerated dictionary contains no digest collision, thereby demonstrating the deterministic leakage described in Section~\ref{sec:hash-leak}. In the shortest counterexample, which contains $\ExpAbortTraceSteps$ transitions, Alice aborts after recovering $B$, preventing Bob from recovering $A$; hence, the original AQD protocol does not provide fair exchange.
+
+The IMR experiments sample the independent, zero-tolerance events specified in Section~\ref{sec:imr-correction}. Each of 24 configurations was tested in $10^5$ Monte Carlo trials divided among five fixed seeds, and the maximum absolute difference between the empirical and analytical miss probabilities was $\ExpIMRMaxError$, confirming consistency between the event-level sampling and the analytical model. At $L=16$ and $f=1$, the miss probability for random-basis IMR was $\ExpIMRBasisMiss$, with a Wilson 95\% confidence interval of $[\ExpIMRBasisMissLow,\ExpIMRBasisMissHigh]$. Thus, even when every qubit is attacked, the attack remains undetected in approximately $1\%$ of executions.
+
+\rev{Figure~\ref{fig:imr-release} shows that detection improves with the number of decoys in both models. At a fixed positive decoy count, the random-replacement formula overestimates detection for random-basis IMR.}\par
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=\columnwidth]
+  {figures/imr_detection_integrated.pdf}
+  \caption{Detection probability versus the total number $L$ of tested decoy qubits for two independent attack models under full attack ($f=1$). Solid curves show the analytical results, and open circles show Monte Carlo estimates from $10^5$ trials per configuration. Error bars are not plotted; the text reports a Wilson 95\% confidence interval for the $L=16$ random-basis case.}
+  \label{fig:imr-release}
+\end{figure}
+
+The EM experiment deterministically evaluates 101 equally spaced values of $\theta$ over $[0,\pi/2]$; it does not use random sampling. The maximum componentwise error between the density-matrix results and Eqs.~\eqref{eq:qbertheta}--\eqref{eq:helstrom} is $\ExpEMMaxError$.
+
+% Keep the numerical result and its interpretation in one column fragment.
+\rev{At $\theta=\pi/4$, the average QBER over the four equally likely BB84 decoy states is $\ExpEMPiFourQBER$, and the optimal guessing probability is $\ExpEMPiFourGuess$. The corresponding $X$-basis error rate is $Q_X(\pi/4)\approx0.1464$. Figure~\ref{fig:em-release} shows that the optimal guessing probability rises with the average QBER for this probe family, while the $Z$-basis error rate remains zero.}\par
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=\columnwidth]
+  {figures/em_information_disturbance_integrated.pdf}
+  \caption{Quantum bit error rate $Q(\theta)$ and Helstrom-optimal guessing probability $P_{\mathrm{guess}}(\theta)$ versus the normalized probe angle $\theta/\pi$\rev{. $Q(\theta)$ is averaged over the four equally likely BB84 decoy states}. The curves connect 101 deterministic density-matrix evaluations and agree with the analytical expressions in Eqs.~\eqref{eq:qbertheta}--\eqref{eq:helstrom}; no Monte Carlo sampling or error bars are involved.}
+  \label{fig:em-release}
+\end{figure}
+
+\section{The Improved Authenticated Quantum Dialogue (IAQD) Protocol}
+\label{sec:iaqd}
+
+To preserve the quantum structure of the original AQD protocol, IAQD retains its six-particle cluster states, Pauli encoding, Bell measurements, and single Alice-to-Bob quantum transmission. At the classical layer, however, IAQD redesigns session binding, record authentication, and the release order. The basic mode addresses privacy and authentication against an external adversary; the optional progressive-release mode limits only the amount that an honest party releases in advance without receiving valid openings in return. \rev{IAQD retains the correlations between pairs $(3,4)$ and $(5,6)$ used for decoding. Masking and authentication protect classical records. The privacy analysis accounts for residual quantum side information through the joint-state assumption in Remark~\ref{rem:qdist}.}
+
+We abstract session-key generation as an authenticated key-establishment (KE) primitive $\mathsf{KE}$; composably secure authenticated QKD may instantiate this primitive~\citep{portmann2014qkd}. The fresh shared key produced by $\mathsf{KE}$ protects only the public classical records, while the cluster states continue to support bidirectional message encoding and recovery.
+
+\rev{The current Python reference implementation does not instantiate an authenticated KE or QKD protocol. Instead, its session constructor generates one fresh 256-bit shared master-key fixture and initializes both endpoint states from it. Thus, the implementation experiments do not validate KE establishment, peer authentication, or the security of a real QKD implementation; these properties remain assumptions of the abstract primitive $\mathsf{KE}$.}
+
+\subsection{Initialization Phase}
+
+\textbf{Step I1:} All concatenations use an unambiguous, \rev{typed, length-delimited} canonical encoding (CE), denoted by $\mathsf{CE}$. The parameter string $\mathtt{params}$ explicitly contains the mode, $n$, $\ell$, $q_{\mathrm{th}}$, $\lambda$, the vector of block lengths, the algorithm identifiers, and the \rev{key and} tag lengths; its digest is $p_h=H(\mathsf{CE}(\mathtt{params}))$. Let $ID_A$ and $ID_B$ denote the parties' identities, and let $N_A$ and $N_B$ denote fresh session nonces generated by Alice and Bob, respectively. Alice first sends $\mathtt{INIT_A}$ containing $N_A$ and $\mathtt{params}$. After accepting it exactly, Bob returns $\mathtt{INIT_B}$ containing $N_B$, $p_h$, and $H(\mathsf{CE}(\mathtt{INIT_A}))$. Both parties compute the session identifier $\sid$ using the domain-separated hash $H_{\mathrm{sid}}$:
+\begin{equation}
+\begin{aligned}
+\sid=H_{\mathrm{sid}}(\mathsf{CE}(&\mathtt{IAQD\mbox{-}REL\mbox{-}CAND\mbox{-}1},\\
+&p_h,ID_A,ID_B,N_A,N_B)).
+\end{aligned}
+\label{eq:sid}
+\end{equation}
+and define the initialization-transcript digest $T_{\mathrm{init}}$ as a domain-separated hash of the two complete initialization objects, $\sid$, and $p_h$.
+
+\textbf{Step I2:} The parties invoke the authenticated primitive using $(\sid,T_{\mathrm{init}},p_h,ID_A,ID_B)$ as the context and the security parameter $\kappa$:
+\begin{equation}
+\begin{aligned}
+(&\mathsf{st}_P,ID_{\mathrm{peer}},\mathsf{ctx}_P,
+\mathsf{kh}_P,K_{\rm master}^P)\\
+&\quad\leftarrow\mathsf{KE}_P(1^\kappa),\qquad P\in\{A,B\}.
+\end{aligned}
+\label{eq:ke}
+\end{equation}
+Here $\mathsf{st}_P$ is party $P$'s local status, $ID_{\mathrm{peer}}$ is the asserted peer identity, $\mathsf{ctx}_P$ is the returned context, $\mathsf{kh}_P$ is a \rev{local opaque handle for the} key \rev{object}, and $K_{\rm master}^P$ is the resulting master key. \rev{The local handles need not be equal across the two parties and are not transmitted as protocol records.} Each party checks its local acceptance, the expected peer, the \rev{returned} context, and the key length. Equality $K_{\rm master}^A=K_{\rm master}^B$ is a correctness guarantee of $\mathsf{KE}$, not a condition directly observable by the application. Any failed check causes only that party to terminate locally. Each party's message has length $2n$. Using the domain-separated KDF specified by the parameters, each party derives a vector containing separate one-time-pad (OTP), message authentication code (MAC), confirmation PRF, acknowledgment (ACK), and decoy-distribution keys from $K_{\rm master}^P$ and the $p_h$-bound $\sid$:
+\begin{equation}
+\begin{aligned}
+\operatorname{KDFVec}(K_{\rm master},\sid)
+\rev{={}}&\rev{(K_A^{\mathrm{otp}},K_B^{\mathrm{otp}},K_A^{\mathrm{mac}},K_B^{\mathrm{mac}},}\\
+&K_A^{\mathrm{conf}},K_B^{\mathrm{conf}},\rev{K^{\mathrm{ack}},K^{\mathrm{dist}}).}
+\end{aligned}
+\label{eq:keys}
+\end{equation}
+\rev{The superscripts $\mathrm{otp}$, $\mathrm{mac}$, and $\mathrm{conf}$ identify the OTP, MAC, and confirmation PRF keys, respectively; $K^{\mathrm{ack}}$ and $K^{\mathrm{dist}}$ authenticate the ACK and decoy-distribution records. The logical OTP outputs contain exactly $2n$ bits and are used only once; the reference implementation stores them in a byte-aligned buffer of $\lceil 2n/8\rceil$ bytes and uses exactly the designated $2n$ bits. Each of the other six segments contains $\kappa$ bits. In the repaired reference implementation, the byte-aligned parameter $\mathtt{key\_bits}$ controls these six lengths (256 bits in the archived experiments). The logical OTP uses exactly the last $2n$ bits of its byte buffer. Key expansion does not increase the entropy of the master key. The reference implementation derives each segment by counter-mode expansion with a hash-based message authentication code using the 256-bit Secure Hash Algorithm (HMAC-SHA-256) and distinct domain labels: for a label $\mathsf{label}$, it concatenates blocks $\operatorname{HMAC}_{K_{\rm master}}(\mathsf{CE}(\mathtt{IAQD\mbox{-}KDF},\sid,\mathsf{label},c))$ for counters $c=1,2,\ldots$ and truncates the result to the required length. The eight labels are distinct. The repaired implementation redacts key material from key-object representations and checks public-facing logs and exports for secret leakage in regression tests. It does not guarantee memory zeroization.}
+
+\textbf{Step I3:} Records sent after key establishment use the header
+\begin{equation}
+\begin{aligned}
+\mathsf{hdr}=(&\mathtt{ver},\mathtt{canon},\sid,ID_s,ID_r,\\
+&\mathtt{dir},\mathtt{type},\mathtt{seq},\mathtt{mode},\\
+&p_h,\mathtt{qctx}),
+\end{aligned}
+\label{eq:canonical-header}
+\end{equation}
+Here $\mathtt{ver}$ and $\mathtt{canon}$ identify the protocol and encoding versions; $ID_s$ and $ID_r$ identify the sender and receiver; and $\mathtt{dir}$, $\mathtt{type}$, $\mathtt{seq}$, $\mathtt{mode}$, and $\mathtt{qctx}$ specify the global direction, record type, sequence number, operating mode, and quantum-transcript context, respectively. The value of $\mathtt{dir}$ for a given record is identical at the sender and receiver; complementary roles do not reverse the global direction. Sequence numbers increase independently in each direction, and each sequence number is accepted at most once. During the decoy phase, the literal $\mathtt{QPASS}$ identifies a quantum-pass (QPASS) record. Define the preliminary transcript digest $T_{\mathrm{pre}}$ and final quantum-transcript digest $T_Q$ by
+\begin{equation}
+\begin{aligned}
+T_{\mathrm{pre}}&=H(\mathsf{CE}(\mathtt{QPRE},\sid,p_h,0)),\\
+T_Q&=H(\mathsf{CE}(\mathtt{QFINAL},\sid,p_h,0,\\
+&\qquad L_3,L_4,h_{\mathrm{ack}},h_{\mathrm{dist}},\mathtt{QPASS})).
+\end{aligned}
+\label{eq:qtranscript}
+\end{equation}
+where $L_3$ and $L_4$ are the received lengths of $S'_3$ and $S'_4$, respectively, and $h_{\mathrm{ack}}$ and $h_{\mathrm{dist}}$ hash the complete canonical ACK and decoy-distribution records. For the ACK and decoy records, $\mathtt{qctx}=T_{\mathrm{pre}}$; the QPASS record and all subsequent records use $T_Q$. The value $T_Q$ excludes the numerical QBER, which is not communicated to Alice. Any decoding ambiguity causes immediate rejection and cannot be charged to the hash-collision budget.
+
+\subsection{Quantum-Distribution Phase}
+
+\textbf{Step I4:} Alice prepares the six-particle cluster-state sequences as described in Section~\ref{sec:review}, randomly inserts $\ell$ decoy qubits into each of $S_3$ and $S_4$, and sends the resulting sequences $S'_3$ and $S'_4$ to Bob. \rev{The repaired classical executor samples decoy-disclosure records using the system cryptographically secure pseudorandom number generator (CSPRNG) rather than a single 64-bit seed; it does not implement physical decoy preparation or measurement.}
+
+\textbf{Step I5:} Bob sends exactly one receipt in the Bob-to-Alice direction $\mathtt{B2A}$ with sequence number 0 only after receiving both complete sequences and verifying that $L_3=L_4=n+\ell$. Let $\mathsf{hdr}_{\mathrm{ack}}$ be the header of Eq.~\eqref{eq:canonical-header} with $\mathtt{type=QRECV\_ACK}$ and $\mathtt{qctx}=T_{\mathrm{pre}}$. Using $\operatorname{MAC}$ to denote the specified message authentication code, the authenticated tuple is
+\begin{equation}
+\tau_{\mathrm{ack}}=\operatorname{MAC}_{K^{\mathrm{ack}}}
+(\mathsf{CE}(\mathtt{ACK},\mathsf{hdr}_{\mathrm{ack}},0,L_3,L_4,1)).
+\label{eq:ack}
+\end{equation}
+Only after checking the header, lengths, phase, sequence number, and tag does Alice send exactly one decoy record in the Alice-to-Bob direction $\mathtt{A2B}$. This record contains $h_{\mathrm{ack}}$ and the complete $D_{\mathrm{decoy}}$ and is authenticated as
+$\tau_{\mathrm{dist}}=\operatorname{MAC}_{K^{\mathrm{dist}}}
+(\mathsf{CE}(\mathtt{DECOY},\mathsf{hdr}_{\mathrm{dist}},h_{\mathrm{ack}},D_{\mathrm{decoy}}))$. Bob verifies the record before performing the measurements and locally compares his observed QBER $\widehat q_B$ with $q_{\mathrm{th}}$; he sends no QPASS record if the check fails. A length, authentication, or detection failure, or a timeout, causes only the party observing that event to terminate locally. The other party can update its state only upon a subsequent local receipt event or timeout.
+
+\subsection{Dialogue Phase}
+
+\textbf{Step I6:} After Bob's test passes, both parties perform the local Pauli encodings and Bell measurements specified by the original protocol. Alice holds $(M_A,M_B,\widetilde M_A)$, and Bob holds $(M_A,M_B,\widetilde M_B)$; this notation does not imply that either party has already obtained the other party's post-encoding result.
+
+\textbf{Step I7:} In the basic mode, compute
+\begin{equation}
+\begin{aligned}
+C_P&=\widetilde M_P\oplus K_P^{\mathrm{otp}},\\
+\tau_P&=\operatorname{MAC}_{K_P^{\mathrm{mac}}}
+(\mathsf{CE}(\mathtt{DIALOGUE},\\
+&\qquad\mathsf{hdr}_P,\mathsf{payload}_P)),\qquad P\in\{A,B\}.
+\end{aligned}
+\label{eq:records}
+\end{equation}
+Here Bob's payload is $\mathsf{payload}_B=(\mathtt{QPASS},2n,C_B)$. Bob first sends $\mathtt{DIALOGUE\_B\_QPASS}$ (direction $\mathtt{B2A}$, sequence number 1). Using the ACK, decoy record, and QPASS already available to her, Alice recomputes $T_Q$; only after verifying $|C_B|=2n$ and the MAC does she freeze $T_Q$ and send $\mathtt{DIALOGUE\_A}$ (direction $\mathtt{A2B}$, sequence number 1, payload $(2n,C_A)$). Each receiver verifies before decrypting. Alice recovers $B$, and Bob recovers $A$.
+
+\textbf{Step I8:} For $P\in\{A,B\}$, let \rev{$m_P$} denote the \rev{secret} message sent by party $P$, let $\overline P$ denote the peer, let $\mathsf{dir}_P$ denote the global direction of \rev{$m_P$}, and let $t_{\mathrm{conf}}$ denote the confirmation-tag length. Each party sends exactly one confirmation only after locally recovering the peer's complete message. The value $\Xi_P$ is the canonical confirmation input, $\gamma_P$ is its PRF tag, and $\operatorname{Trunc}_{t_{\mathrm{conf}}}$ retains the first $t_{\mathrm{conf}}$ bits:
+\begin{align}
+\Xi_P&=\mathsf{CE}(\mathtt{IAQD\mbox{-}I8},\mathtt{ver},
+\mathtt{canon},\sid,\mathtt{mode},\nonumber\\
+&\qquad p_h,P,\overline P,\mathsf{dir}_P,\mathtt{CONFIRM},
+\mathtt{seq}_P,\nonumber\\
+&\qquad 2n,\rev{m}_P,C_A,C_B,T_Q,
+\mathtt{FULL\mbox{-}RECOVERY}),\nonumber\\
+\gamma_P&=\operatorname{Trunc}_{t_{\mathrm{conf}}}
+(\operatorname{PRF}_{K_P^{\mathrm{conf}}}(\Xi_P)).
+\label{eq:confirmation}
+\end{align}
+At the top level, an I8 record has the form $\{\mathsf{hdr},\mathsf{payload},\mathsf{auth}\}$. The $\mathsf{payload}$ contains only the length $2n$ and the confirmation constant. The type, key identifier, and tag in $\mathsf{auth}$ are $\mathtt{PRF}$, \rev{the public identifier of} $K_P^{\mathrm{conf}}$ \rev{(not its key bytes)}, and $\gamma_P$, respectively. The value $\gamma_P$ appears only in this authentication container and is not additionally protected by an ordinary record MAC. The message \rev{$m_P$} is not disclosed; the receiver recomputes $\Xi_P$ using its locally recovered value. Each direction carries at most one confirmation, and a party does not wait for the peer's confirmation before sending its own. A failure or timeout causes only local termination. The parameter binding fixes $t_{\mathrm{conf}}$; a guessing term may be written as $2^{-\kappa}$ only when $t_{\mathrm{conf}}=\kappa$.
+
+\rev{In Eq.~\eqref{eq:confirmation}, $P$ supplies its own message $m_P$ and the receiver substitutes its recovered copy. The input binds this message to both ciphertexts and the session context. Requiring local recovery before sending I8 makes confirmation the final protocol step in both modes. A valid tag alone does not establish that the sender recovered the peer's message. The reference implementation rejects a premature confirmation and terminates locally without buffering it.}
+
+\subsection{Optional Progressive-Release Phase}
+
+The basic mode does not limit the amount released in advance by an honest party when a malicious participant aborts\rev{. In particular, Alice can recover $B$ from the authenticated $C_B$ and abort before sending $C_A$; basic-mode IAQD does not provide fair exchange}. When such a limit is required, the progressive-release mode is enabled. Alice and Bob generate independent random $2n$-bit release masks $R_A$ and $R_B$ and replace the Step-I7 ciphertexts with
+\begin{equation}
+C_P=\widetilde M_P\oplus K_P^{\mathrm{otp}}\oplus R_P,
+\qquad P\in\{A,B\}.
+\label{eq:masked-records}
+\end{equation}
+Let $\lambda$ be the maximum permitted lead in released bits, where \rev{$1\leq\lambda<2n$ (the non-degenerate range)}; let $r=\lceil2n/\lambda\rceil$ be the number of opening blocks; and let $u_j=\min\{\lambda,2n-(j-1)\lambda\}$ be the length of block $j\in\{1,\ldots,r\}$. Each party partitions $R_P$ accordingly. \rev{The implementation also permits $\lambda=2n$ as a single-block endpoint, which provides no nontrivial release limitation.} Using $\operatorname{Com}$ to denote the parameter-specified commitment algorithm and $s_{P,j}$ a fresh salt, party $P$ computes
+\begin{equation}
+\begin{aligned}
+d_{P,j}=\operatorname{Com}(\mathsf{CE}(&\mathtt{COMMIT},\sid,p_h,T_Q,\\
+&P,\mathsf{dir}_P,j,u_j,H(C_P),\\
+&R_{P,j});s_{P,j}).
+\end{aligned}
+\label{eq:commitment}
+\end{equation}
+\rev{In the reference implementation, $\operatorname{Com}$ is instantiated as a salted hash using the 256-bit variant of Secure Hash Algorithm 3 (SHA3-256) over the canonical commitment tuple, including a fresh 128-bit salt. Its hiding and binding properties are assumptions about the underlying hash construction and are not established by the functional tests. Each direction first sends one authenticated $\mathtt{COMMIT\_SET}$ before any openings are disclosed. The initial leader is determined by the parity of the first byte of $H(\mathsf{CE}(\mathtt{IAQD\mbox{-}FIRST},\sid,p_h,T_Q))$ (even for Alice, odd for Bob). The leader alternates between blocks. The follower sends a block only after locally validating the leader's opening for that block. For an honest party $H$, let $S_H$ and $V_H$ accumulate, respectively, the numbers of distinct opening bits that it has actually sent and locally accepted as valid for the first time. Before sending a new block of length $u$, the honest party must verify}
+\begin{equation}
+S_H+u\leq V_H+\lambda.
+\label{eq:release-guard}
+\end{equation}
+Replayed blocks are not counted again, and aborting does not reset the historical maximum difference. A valid opening means that the header, authentication, index, length, \rev{commitment,} and \rev{opening} \rev{order pass the local checks}; it does not guarantee consistency with the corrupted party's initial message. An honest party sends its I8 confirmation only after sending all of its own openings, validating all peer openings, and locally recovering the complete message; it need not know whether the peer has validated its openings. \rev{The receiver needs all peer mask blocks to reconstruct the message used for I8 verification. Each opening is checked on arrival, so deferring I8 delays only the final message check. An interrupted exchange may end without confirmation, and the release bound holds independently of I8.}
+
+\rev{The repaired receiver additionally enforces the opening order: for block $j$, it must have sent exactly $j-1$ of its own openings when receiving the leader's opening, or exactly $j$ when receiving the follower's opening. An out-of-turn opening is rejected without increasing $V_H$. These checks do not establish strong fair exchange.}
+
+\subsection{Security Model}
+\label{sec:security-model}
+
+Write $\prot$ for the protocol family analyzed in the following games.
+
+\rev{We distinguish the correctness, secrecy-replacement, and session-authentication properties of $\mathsf{KE}$. The unconditional correctness parameter $\varepsilon_{\mathrm{cor}}^{\mathrm{KE}}$ cannot be used directly as a conditional correctness bound.}
+
+\rev{We assume that $\mathsf{KE}$ satisfies multi-user, multi-session key-indistinguishability and session-authentication security for the concurrent experiment defined here. The quantity $\varepsilon_{\mathrm{KE}}^{\mathrm{priv}}$ bounds replacement of the target partners' accepted master keys in the complete privacy experiment, including the permitted auxiliary-session queries. The quantity $\varepsilon_{\mathrm{KE}}^{\mathrm{auth}}$ bounds the corresponding loss in the authentication experiment, including any KE session-authentication failure that could invalidate partner matching. These are direct multi-session assumptions on the authenticated KE primitive and are not inferred from a single-session guarantee without a separate reduction. Similarly, $\varepsilon_{\mathrm{KDF}}^{\mathrm{priv}}$ and $\varepsilon_{\mathrm{KDF}}^{\mathrm{auth}}$ denote the total replacement losses for the complete, domain-separated output vector in Eq.~\eqref{eq:keys} under the corresponding multi-session experiments. For the HMAC-SHA-256-based reference construction, these terms require the corresponding multi-user PRF security of the KDF construction. The MAC is assumed to provide multi-user, multi-session existential unforgeability under chosen-message attack (EUF--CMA) against quantum adversaries making classical queries~\citep{wegman1981,boneh2013qmac}, and the confirmation PRF is assumed to be quantum-secure pseudorandom~\citep{zhandry2012qprf}. The progressive-release mode retains a computationally hiding and binding commitment scheme~\citep{unruh2016commitment}, although the release invariant does not follow from either property.}
+
+Let $\Pi_P^s$ denote the $s$th protocol instance of party $P\in\{A,B\}$, and define the partner identifier $\mathsf{pid}$ by
+\begin{equation}
+\mathsf{pid}=(\sid,ID_A,ID_B,\mathtt{params}).
+\label{eq:partner-id}
+\end{equation}
+Two instances are candidate partners if they have the same $\mathsf{pid}$ and complementary roles; upon acceptance, they must also obtain the same $T_Q$. Partner roles are complementary, whereas the global direction of a given message remains the same at generation and acceptance.
+
+An external quantum polynomial-time (QPT) adversary $\mathcal A$ may initiate concurrent sessions and invoke the passive-execution oracle $\mathsf{Execute}$, the classical-delivery oracle $\mathsf{Send}$, the quantum-delivery oracle $\mathsf{QuantumSend}$, and the key-exposure oracles $\mathsf{Reveal}$ and $\mathsf{Corrupt}$. The MAC and PRF interfaces accept only classical queries. After a particle has been effectively delivered, the adversary cannot access it again; however, it may retain an arbitrary ancillary quantum system and adaptively process that system, or defer measuring it, in response to subsequent transcripts.
+
+The privacy game permits at most one $\mathsf{Test}$ query. Before the adversary outputs its guess, neither the challenge instance nor its partner may be subjected to $\mathsf{Reveal}$, and neither party may be subjected to $\mathsf{Corrupt}$. For an authentication target, both the claimed sender and the receiver must remain uncorrupted, and neither endpoint's relevant session key may be revealed, until the target accepts. The progressive-release game separately permits one corrupted party; consequently, the external-adversary authentication bound cannot be transferred to that game. \rev{An adversary may reveal keys of other sessions subject to the freshness restrictions above. The multi-session assumptions cover these queries and the selection of the target.}
+
+Let $\mathsf{Coll}_{\mathrm{ctx}}$ denote the event that two distinct sessions reuse the same nonce pair in the complete experiment, or that distinct inputs to $\mathsf{CE}$ collide under any domain-separated hash used to compute $p_h$, $\sid$, $T_{\mathrm{pre}}$, $T_Q$, or the corresponding transcript digests. Define
+\begin{equation}
+\varepsilon_{\mathrm{ctx}}=\Prb[\mathsf{Coll}_{\mathrm{ctx}}].
+\label{eq:context-collision}
+\end{equation}
+This quantity is the total budget obtained by accounting over the complete experiment for the birthday bound on the nonces and the collision-resistance advantages of the hashes used. Equal digests of identical canonical inputs are not collisions. The encoding $\mathsf{CE}$ must be injective; ambiguity in the encoding is a protocol error and cannot be absorbed into $\varepsilon_{\mathrm{ctx}}$.
+
+\begin{definition}[Correctness]
+\label{def:correctness}
+Let $\mathsf{Timely}$ denote the event that every quantum or classical object actually submitted to the channel by an honest sending algorithm arrives unmodified before the receiver's local deadline \rev{and that classical records in each direction are processed in their sending order, with preceding local protocol computations scheduled before dependent record checks}. This event neither presupposes that an object is generated nor refers to final outputs. The event $\mathsf{QPASS}_B$ means that Bob's local decoy test passes and that he generates a QPASS record according to the algorithm; it does not mean that Alice has accepted this record or that either party has produced an output. In addition, $\mathsf{Honest}_{A,B}$ denotes that both parties follow the protocol, $\mathsf{KEAcc}_{A,B}$ that both KE instances accept, and $\mathsf{CtxOK}_{A,B}$ that their session contexts match. Define the positive-probability condition $\mathcal C$ by
+\[
+\begin{aligned}
+\mathcal C={}&\mathsf{Honest}_{A,B}\wedge\mathsf{KEAcc}_{A,B}
+\wedge\mathsf{CtxOK}_{A,B}\\
+&\wedge(L_3=L_4=n+\ell)\wedge\mathsf{QPASS}_B
+\wedge\mathsf{Timely},\\
+&\Prb[\mathcal C]>0.
+\end{aligned}
+\]
+Under $\mathcal C$, $\mathsf{CorrFail}$ occurs if Alice does not output $B$, Bob does not output $A$, or any I8 confirmation that should be accepted fails. The protocol satisfies conditional correctness if $\Prb[\mathsf{CorrFail}\mid\mathcal C]\leq\varepsilon_{\mathrm{corr}}$.
+\end{definition}
+
+\begin{definition}[Bidirectional Transcript Privacy]
+\label{def:privacy}
+This definition applies only to the basic mode against an external adversary when both partner parties remain uncorrupted. The adversary selects two pairs of equal-length messages, $(A_0,B_0)$ and $(A_1,B_1)$. The challenger samples $b\leftarrow\{0,1\}$ and instructs fresh partners to execute the protocol on $(A_b,B_b)$. Given the complete public transcript, quantum side information, and the acceptance or abort status visible for each party, the adversary outputs $b'$. Its advantage is
+\begin{equation}
+\Adv_{\prot}^{\mathrm{priv}}(\mathcal A)=
+\left|\Prb[b'=b]-\frac12\right|.
+\label{eq:privacyadv}
+\end{equation}
+IAQD provides bidirectional transcript privacy if the advantage of every QPT adversary is at most $\negl(\kappa)$, where $\negl$ denotes a negligible function of the security parameter $\kappa$.
+\end{definition}
+
+\begin{definition}[Authentication Integrity and Replay Resistance]
+\label{def:auth}
+Consider a target session satisfying the above pre-acceptance restrictions on $\mathsf{Corrupt}$ and $\mathsf{Reveal}$. For a MAC-protected record, the authenticated message $m$ comprises the canonical header and the complete payload but excludes the tag bytes. For the ACK, $m$ is the tuple in Eq.~\eqref{eq:ack}; the decoy record additionally contains $h_{\mathrm{ack}}$ and $D_{\mathrm{decoy}}$; and dialogue records, commitment sets, and openings use their respective complete headers and payloads. For I8, the authenticated message is $\Xi_P$, while the transmitted byte string additionally contains $\gamma_P$. A source-mismatch event occurs if a receiving instance accepts $m$ but no candidate partner generated that $m$ with the same $\sid$, global direction, sequence number, and type. An ACK must originate from Bob, a decoy record from Alice, an ordinary record from the role specified in its header, and an I8 record from party $P$ specified in $\Xi_P$. A replay succeeds if the same $(\sid,\mathtt{dir},\mathtt{seq},\mathtt{type})$ is accepted twice. The probability of the union of these two events is denoted by $\Adv_{\prot}^{\mathrm{auth}}(\mathcal A)$.
+\end{definition}
+
+\begin{definition}[$\lambda$-Bounded Release]
+\label{def:bounded-release}
+This definition applies only to the progressive-release mode and permits one corrupted party. For the unique honest party $H$, let \rev{$S_H(\tau)$} denote the total length of distinct opening blocks actually sent by local event \rev{$\tau$}, and let \rev{$V_H(\tau)$} denote the total length of distinct peer opening blocks that have been accepted as valid for the first time under the local header, authentication, index, length, \rev{commitment,} and \rev{opening-order} rules. Replays are not counted again, and aborting does not reset either counter. If every adversary satisfies
+\begin{equation}
+\Prb\!\left[\max_\rev{{\tau}}(S_H(\rev{\tau})-V_H(\rev{\tau}))>\lambda\right]=0,
+\label{eq:release-def}
+\end{equation}
+\rev{then the progressive-release mode provides $\lambda$-bounded release for the honest party. A corrupted party need not supply an honestly generated ciphertext. An opening contributes to $V_H$ only if it passes the local checks against the accepted ciphertext and the corresponding commitment. This does not establish consistency with the party's claimed initial message.}
+\end{definition}
+
+The basic-mode privacy of Definition~\ref{def:privacy}, external-adversary authentication of Definition~\ref{def:auth}, and honest-party release of Definition~\ref{def:bounded-release} address three distinct settings; none implies either of the others.
+
+\section{Security Analysis of IAQD}
+\label{sec:security}
+
+In the authentication experiment, $\varepsilon_{\mathrm{MAC}}$ is the total EUF--CMA budget across all directions, keys, sessions, and adaptive classical verifications; a single-key bound must first be lifted through a multi-user reduction. The quantity $\varepsilon_{\mathrm{PRF}}$ covers the total loss incurred by replacing the bidirectional confirmation PRFs with independent random functions in the complete multi-session experiment. Let $q_v$ count verification pairs $(\Xi,\gamma)$ that have no matching source and have not been submitted previously. Different tags for the same $\Xi$ are counted separately, identical retries are not counted again, and honestly generated tags are handled by source matching and the single-acceptance rule. Define
+\begin{equation}
+\varepsilon_{\mathrm{rec}}=\varepsilon_{\mathrm{MAC}}
++\varepsilon_{\mathrm{PRF}}+q_v2^{-t_{\mathrm{conf}}}.
+\label{eq:record-budget}
+\end{equation}
+A random function returns a consistent value on repeated inputs, and verification may depend adaptively on earlier successes and failures. Both $\varepsilon_{\mathrm{MAC}}$ and $\varepsilon_{\mathrm{PRF}}$ cover the complete bidirectional, multi-session experiment of the theorem; a common upper bound is used if the quantities are reused across experiments. Only when $t_{\mathrm{conf}}=\kappa$ may the final term be written as $q_v2^{-\kappa}$; the probability of a single guess cannot serve as the security bound for the complete MAC experiment.
+
+\begin{remark}[Security Scope]
+\label{rem:qdist}
+Consider the operational time $\tau_{\mathrm{enc}}$ at which Bob has verified the decoy record, performed the actual decoy measurements, and locally recorded the acceptance flag $Z$, but neither party has yet applied any message-dependent Pauli encoding and Bob has not yet sent the QPASS record. Let the classical register $X=(b,A_b,B_b)$ store the challenge bit and the honest inputs. The register $\mathsf H=QL_0X$ contains all unmeasured honest quantum registers $Q$ used later in the protocol, the local state $L_0$---including measured outcomes, session keys, phase, and sequence numbers but excluding $X$---and $X$ itself. The register $E$ contains all adversarial side information and retained ancillary quantum systems, $T$ contains the canonical public transcript up to this point, and $Z\in\{0,1\}$ is Bob's local acceptance flag. When this construction is used in Theorem~\ref{thm:privacy}, $\rho_{\rm real}$ below denotes the $G_3$ joint state after replacement of both the master key and the complete KDF output vector; the preceding losses are accounted for separately by $\varepsilon_{\mathrm{ctx}}$, $\varepsilon_{\mathrm{KE}}^{\mathrm{priv}}$, and $\varepsilon_{\mathrm{KDF}}^{\mathrm{priv}}$. The joint state with a classical flag is
+\[
+\rho_{\rm real}^{\mathsf HETZ}=
+\rho_{{\rm real},0}^{\mathsf HET}\otimes|0\rangle\!\langle0|
++\rho_{{\rm real},1}^{\mathsf HET}\otimes|1\rangle\!\langle1|.
+\]
+The ideal state $\sigma_{\rm ideal}^{\mathsf HETZ}$ lies in the same space as the real state, preserves the branch weights of $X$, $T$, $Z$, and the actual local context, and leaves the rejection branch unchanged. For each fixed pair of candidate-message pairs, the acceptance branch requires the existence of $b$-independent quantities $p_c$, $\Phi_c^Q$, and $\sigma_{E,c}$ and a local context $|c\rangle^{L_0T}$ such that
+\[
+\begin{aligned}
+\sigma_{{\rm ideal},1}^{XQL_0ET}
+={}&\frac12\sum_{b\in\{0,1\},c}p_c
+|b,A_b,B_b\rangle\!\langle b,A_b,B_b|^X\\
+&\otimes|c\rangle\!\langle c|^{L_0T}
+\otimes\Phi_c^Q\otimes\sigma_{E,c},
+\end{aligned}
+\]
+Here $\Phi_c^Q$ is the residual honest state in context $c$ that satisfies Eqs.~\eqref{eq:phi1}--\eqref{eq:phi2} and the Bell-label correlations. At time $\tau_{\mathrm{enc}}$, the public transcript, acceptance flag, quantum registers, and adversarial side information carry no correlation with the challenge bit beyond the private honest register $X$. The state $\Phi_c^Q$ may be mixed as determined by the actual measurement history. The real and ideal acceptance branches each have trace equal to the actual $\Prb[Z=1]$, rather than being conditionally normalized. Let $\varepsilon_{\mathrm{QDist}}$ denote the assumed upper bound on the resulting joint-state trace distance; specifically,
+\begin{equation}
+\begin{aligned}
+\frac12\left\|\rho_{\rm real}^{\mathsf HETZ}
+-\sigma_{\rm ideal}^{\mathsf HETZ}\right\|_1
+&=\frac12\left\|\rho_{{\rm real},1}^{\mathsf HET}
+-\sigma_{{\rm ideal},1}^{\mathsf HET}\right\|_1\\
+&\leq\varepsilon_{\mathrm{QDist}}.
+\end{aligned}
+\label{eq:qdist-joint}
+\end{equation}
+Measured decoy systems are represented only by their actual classical outcomes; they are not assumed to be restored to unmeasured pure states. For a fixed adaptive adversary, all subsequent interaction is a quantum operation on this joint state, and monotonicity of trace distance under such operations allows Eq.~\eqref{eq:qdist-joint} to support continued execution. This joint-state bound is an external assumption adopted in this work. It \rev{limits the distinguishability of the real and ideal joint states after decoy testing and before encoding. The privacy bound applies to an adaptive adversary retaining quantum side information only when this assumption holds for that adversary. Secrecy of a key supplied by external quantum key distribution does not imply this bound on the residual dialogue registers. It} is stronger than closeness of the adversary's marginal state and cannot be inferred from the IMR/EM numerical experiments or from $P_{\mathrm{und}}$.
+\end{remark}
+
+\subsection{Correctness Analysis}
+
+This section addresses Definition~\ref{def:correctness}; all errors are defined within the same conditional probability space $\mathcal C$.
+
+\begin{theorem}[Correctness of Honest Execution]
+\label{thm:correctness}
+Suppose $\Prb[\mathcal C]>0$. Let $E_{\mathrm{KE}}$, $E_{\mathrm{Q}}$, $E_{\mathrm{impl}}$, and $\mathsf{Coll}_{\mathrm{ctx}}$ denote, respectively, partner-key disagreement, an error in decoding the quantum correlations, a local implementation error, and a relevant context collision, and define
+\[
+\begin{aligned}
+\varepsilon_{\mathrm{cor}\mid\mathcal C}^{\mathrm{KE}}
+&=\Prb[E_{\mathrm{KE}}\mid\mathcal C],\\
+\varepsilon_{\mathrm{QCorr}\mid\mathcal C}
+&=\Prb[E_{\mathrm{Q}}\mid\mathcal C],\\
+\varepsilon_{\mathrm{impl}\mid\mathcal C}
+&=\Prb[E_{\mathrm{impl}}\mid\mathcal C],\\
+\varepsilon_{\mathrm{ctx}\mid\mathcal C}
+&=\Prb[\mathsf{Coll}_{\mathrm{ctx}}\mid\mathcal C].
+\end{aligned}
+\]
+If the classical algorithms are correct, then
+\begin{equation}
+\begin{aligned}
+\Prb[\mathsf{CorrFail}\mid\mathcal C]
+&\rev{\leq \varepsilon_{\mathrm{cor}\mid\mathcal C}^{\mathrm{KE}}}
+\rev{+\varepsilon_{\mathrm{QCorr}\mid\mathcal C}}\\
+&\rev{\quad+\varepsilon_{\mathrm{impl}\mid\mathcal C}}
++\varepsilon_{\mathrm{ctx}\mid\mathcal C}.
+\end{aligned}
+\label{eq:corrbound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+All probabilities below are conditioned on $\mathcal C$. Excluding the events on the right-hand side of Eq.~\eqref{eq:corrbound} ensures that the partner keys agree, the context is unique, and the accepted quantum registers exhibit the correct cluster-state correlations. Because Pauli operations permute the Bell labels, every block satisfies
+\[
+b_i=M_{B,i}\oplus\widetilde M_{B,i},
+\qquad
+a_i=M_{A,i}\oplus\widetilde M_{A,i}.
+\]
+In the basic mode, $K_P^{\mathrm{otp}}$ cancels. In the progressive-release mode, all openings are sent and verified along a timely honest execution, so $R_P$ also cancels. The partners have identical values of $\sid$, $T_Q$, $C_A$, $C_B$, and the recovered messages; therefore, the confirmation in Eq.~\eqref{eq:confirmation} verifies. Applying the union bound to the four conditional error events in $\Prb[\cdot\mid\mathcal C]$ proves the result. The unconditional parameter $\varepsilon_{\mathrm{cor}}^{\mathrm{KE}}$ can replace $\varepsilon_{\mathrm{cor}\mid\mathcal C}^{\mathrm{KE}}$ only if an appropriate conditional relation is proved separately.
+\end{proof}
+
+\subsection{Transcript Privacy via Hybrid Games}
+
+Quantum distribution precedes message encoding. Following Remark~\ref{rem:qdist}, this section replaces the complete joint output before analyzing the classical records. Detection probabilities for independent attacks do not replace the joint-state assumption. The proof applies only to the basic mode of Definition~\ref{def:privacy}; it does not automatically extend to the progressive-release mode with commitments and openings.
+
+\begin{theorem}[Conditional Upper Bound on Transcript Privacy]
+\label{thm:privacy}
+Suppose that the joint-state replacement of Remark~\ref{rem:qdist} incurs a loss of at most $\varepsilon_{\mathrm{QDist}}$ in the ideal-key hybrids below; replacing the authenticated key-establishment output and the complete KDF output vector incurs losses of at most $\varepsilon_{\mathrm{KE}}^{\mathrm{priv}}$ and $\varepsilon_{\mathrm{KDF}}^{\mathrm{priv}}$, respectively; and replacing both confirmation PRFs incurs a total distinguishing loss of at most $\varepsilon_{\mathrm{PRF}}$. Then, for every fresh QPT adversary, the basic mode satisfies
+\begin{equation}
+\begin{aligned}
+\Adv_{\prot}^{\mathrm{priv}}(\mathcal A)
+&\leq\varepsilon_{\mathrm{ctx}}
++\varepsilon_{\mathrm{KE}}^{\mathrm{priv}}\rev{\\[-1mm]}
+&\rev{\quad+\varepsilon_{\mathrm{KDF}}^{\mathrm{priv}}}
++\varepsilon_{\mathrm{QDist}}+\varepsilon_{\mathrm{PRF}}.
+\end{aligned}
+\label{eq:privacybound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $G_0$ be the real privacy game for the basic mode, and let $\Adv_i$ denote the adversary's advantage in game $G_i$. Game $G_1$ aborts when $\mathsf{Coll}_{\mathrm{ctx}}$ occurs. By Eq.~\eqref{eq:context-collision},
+\begin{equation}
+|\Adv_0-\Adv_1|\leq\varepsilon_{\mathrm{ctx}}.
+\label{eq:hybrid-context}
+\end{equation}
+
+Starting at the generation of $\mathsf{KE}$, game $G_2$ replaces the challenge partners' outputs with the same ideal uniformly random $K_{\rm master}$ and recomputes every derived value and record in that execution using the new master key; no tag or acceptance history produced under the real key is retained. Therefore,
+\begin{equation}
+|\Adv_1-\Adv_2|
+\leq\varepsilon_{\mathrm{KE}}^{\mathrm{priv}}.
+\label{eq:hybrid-ke}
+\end{equation}
+
+Starting at key derivation, game $G_3$ consistently replaces the entire output vector in Eq.~\eqref{eq:keys} with independent uniform strings of the corresponding lengths and recomputes all subsequent records and local states using these values. Hence,
+\begin{equation}
+|\Adv_2-\Adv_3|\leq\varepsilon_{\mathrm{KDF}}^{\mathrm{priv}}.
+\label{eq:hybrid-kdf}
+\end{equation}
+
+At time $\tau_{\mathrm{enc}}$, game $G_4$ replaces the joint state $\mathsf HETZ$ with the ideal state of Remark~\ref{rem:qdist}, preserves the rejection branch, and continues with the same interaction. Equation~\eqref{eq:qdist-joint} and monotonicity of trace distance under subsequent operations give
+\begin{equation}
+|\Adv_3-\Adv_4|\leq\varepsilon_{\mathrm{QDist}}.
+\label{eq:hybrid-qdist}
+\end{equation}
+
+Game $G_5$ replaces the confirmation PRF in each direction and session with an independent random function that returns consistent values on repeated inputs. By the PRF budget for the complete experiment,
+\begin{equation}
+|\Adv_4-\Adv_5|\leq\varepsilon_{\mathrm{PRF}}.
+\label{eq:hybrid-prf}
+\end{equation}
+In $G_5$, the one-time use of a uniform OTP makes $(C_A,C_B)$ independent of the equal-length challenge pair. Each MAC tag is a function only of these message-independent ciphertexts and the public context, so no additional pseudorandomness assumption on the MAC is needed. The ideal correlation in Remark~\ref{rem:qdist} excludes any exploitable correlation between the challenge register $X$ and the quantum side information, transcript, or acceptance state. The joint responses of the two random functions preserve all equal-input relations. Because the session, direction, and single-confirmation rules ensure that these relations---and the acceptance or rejection caused by record modification---depend only on public state and on whether a modification is consistent, they do not depend on $b$. The view comprising the joint records, quantum side information, and all visible termination states therefore has the same distribution for both challenge bits, and $\Adv_5=0$. Combining Eqs.~\eqref{eq:hybrid-context}--\eqref{eq:hybrid-prf} yields Eq.~\eqref{eq:privacybound}.
+\end{proof}
+
+\subsection{Authentication, Replay Resistance, and Detection of Quantum-Transmission Attacks}
+
+This section addresses Definition~\ref{def:auth}. A valid ACK precedes disclosure of the decoy information, forcing the adversary to determine how to act on particles to be delivered before learning the decoy mapping; the adversary may nevertheless retain an ancillary system and defer its measurement. The quantity $P_{\mathrm{und}}(\ell,q_{\mathrm{th}})$ describes only the probability that a harmful modification is accepted under the specified attack and detection model.
+
+\begin{theorem}[Upper Bounds on Record Authentication and Undetected Quantum Modification]
+\label{thm:authentication}
+For every QPT adversary satisfying the pre-acceptance restrictions in Definition~\ref{def:auth}, the classical record-authentication advantage satisfies
+\begin{equation}
+\begin{aligned}
+\Adv_{\prot}^{\mathrm{auth}}(\mathcal A)
+&\rev{\leq \varepsilon_{\mathrm{ctx}}+\varepsilon_{\mathrm{KE}}^{\mathrm{auth}}}\\
+&\rev{\quad+\varepsilon_{\mathrm{KDF}}^{\mathrm{auth}}+\varepsilon_{\mathrm{rec}}.}
+\end{aligned}
+\label{eq:authbound}
+\end{equation}
+If $\mathsf{BadQ}$ denotes the event that an analyzed harmful quantum modification passes the detection test, then
+\begin{equation}
+\Prb[\mathsf{BadQ}]
+\leq
+P_{\mathrm{und}}(\ell,q_{\mathrm{th}}).
+\label{eq:quantum-undetected}
+\end{equation}
+The probability of the union of the classical-authentication failure and undetected-quantum-modification events is at most
+\begin{equation}
+\varepsilon_{\mathrm{ctx}}
++\varepsilon_{\mathrm{KE}}^{\mathrm{auth}}
++\varepsilon_{\mathrm{KDF}}^{\mathrm{auth}}
++\varepsilon_{\mathrm{rec}}
++P_{\mathrm{und}}(\ell,q_{\mathrm{th}}).
+\label{eq:end-to-end-auth}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+\rev{Let $H_0$ be the real authentication game, and let $\Adv_{H_i}$ denote the adversary's advantage in game $H_i$. Game $H_1$ aborts upon $\mathsf{Coll}_{\mathrm{ctx}}$, incurring a loss of at most $\varepsilon_{\mathrm{ctx}}$. Game $H_2$ charges failure of the required KE partner matching to $\varepsilon_{\mathrm{KE}}^{\mathrm{auth}}$. For a matched target, it replaces only the target and partner master keys at generation with a common ideal key and recomputes their subsequent records. Other sessions retain their keys and answer permitted $\mathsf{Reveal}$ queries as before. Therefore,}
+\begin{equation}
+\left|
+\Adv_{H_1}-\Adv_{H_2}
+\right|
+\leq
+\varepsilon_{\mathrm{KE}}^{\mathrm{auth}}.
+\label{eq:auth-hybrid-ke}
+\end{equation}
+
+At key derivation, game $H_3$ consistently replaces the \rev{same target pair's shared} output vector in Eq.~\eqref{eq:keys} with independent uniform strings of the corresponding lengths and recomputes all tags and acceptance histories using the new values. Consequently,
+\[
+|\Adv_{H_2}-\Adv_{H_3}|\leq\varepsilon_{\mathrm{KDF}}^{\mathrm{auth}}.
+\]
+In $H_3$, accepting an ACK, decoy, dialogue, commitment, or opening record with no matching source yields a forgery of a new authenticated message under the corresponding MAC key. Because the tag bytes are not part of the authenticated message, strong unforgeability is not additionally required. The total probability is bounded by $\varepsilon_{\mathrm{MAC}}$. For I8, replacing the two directional PRFs with independent random functions that remain consistent on repeated inputs incurs a loss of at most $\varepsilon_{\mathrm{PRF}}$. There are at most $q_v$ distinct verification attempts $(\Xi,\gamma)$ without matching sources, and their total success probability is at most $q_v2^{-t_{\mathrm{conf}}}$. If $\Xi$ has an honest source, its source matches; the exact-next-sequence-number and single-acceptance rules deterministically reject a second acceptance of the same record. Thus,
+\[
+\Adv_{H_3}\leq\varepsilon_{\mathrm{rec}}.
+\]
+Combining these hybrids gives Eq.~\eqref{eq:authbound}.
+
+On the quantum channel, the adversary must deliver the particles before learning the decoy mapping, although it may still process its own ancillary system after delivery. Equation~\eqref{eq:quantum-undetected} follows from the definition of $P_{\mathrm{und}}$. Finally, applying the union bound to the two events yields Eq.~\eqref{eq:end-to-end-auth}, which does not cover all failures of correctness, privacy, or the implementation layer.
+\end{proof}
+
+Under the independent, noiseless, zero-tolerance model of Section~\ref{sec:imr-correction}, the miss probabilities for full random-basis IMR and full random-state replacement are $(3/4)^{2\ell}$ and $(1/2)^{2\ell}$, respectively; see Eqs.~\eqref{eq:imr} and \eqref{eq:replace}. For a nonzero threshold, the binomial tail must use the boundary $\lfloor Lq_{\mathrm{th}}\rfloor$.
+
+Under threshold detection, let the $L=2\ell$ error indicators $X_i\in\{0,1\}$ be mutually independent with attack-induced error rate $\mathbb E[X_i]=q_1>q_{\mathrm{th}}$. Defining the observed error rate as $\widehat q=L^{-1}\sum_{i=1}^{L}X_i$, Hoeffding's inequality~\citep{hoeffding1963} gives
+\begin{equation}
+P_{\mathrm{und}}(\ell,q_{\mathrm{th}})
+\leq
+\exp\!\left[-2L(q_1-q_{\mathrm{th}})^2\right].
+\label{eq:hoeffding}
+\end{equation}
+
+This bound applies only to an independent, fixed-error-rate model; it does not cover correlated errors or general coherent attacks.
+
+\subsection{\texorpdfstring{$\lambda$}{lambda}-Bounded Release}
+
+This section proves only the local counting invariant for the honest party in Definition~\ref{def:bounded-release}; it does not invoke the authentication bound, which requires both parties to remain uncorrupted.
+
+\begin{theorem}[Upper Bound on Progressive Release by an Honest Party]
+\label{thm:bounded-release}
+Suppose \rev{$1\leq\lambda<2n$}. Before sending each new opening block of length $u$, the honest party enforces Eq.~\eqref{eq:release-guard}, and it counts only distinct blocks that are actually sent for the first time or locally accepted as valid for the first time. Then every execution prefix satisfies
+\begin{equation}
+S_H(\rev{\tau})-V_H(\rev{\tau})\leq\lambda.
+\label{eq:release-bound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We proceed by induction over the honest party's local events. Initially, $S_H=V_H=0$. The first actual transmission of a new block increases $S_H$ by $u$, and the pre-send guard directly ensures that the updated difference is at most $\lambda$. The first valid acceptance of a new peer block increases only $V_H$ and therefore cannot increase the difference. Retransmission, replay, invalid or out-of-order records, waiting, and aborting do not increase $S_H$; aborting also preserves the maximum difference already reached. Thus, Eq.~\eqref{eq:release-bound} holds for every prefix, regardless of whether the corrupted party follows the prescribed order, authentication rules, or release limit.
+\end{proof}
+
+\rev{Theorem~\ref{thm:bounded-release} establishes only the local counting invariant in Eq.~\eqref{eq:release-bound}. It does not establish semantic consistency of a corrupted party's openings or strong fair exchange. The invariant follows from the send guard and counting rules, not from the hiding or binding property of the commitment scheme.}
+
+\subsection{Simulation and Model Checking}
+
+We use Qiskit 2.5.2 (Aer 0.17.2), Monte Carlo simulation, and PRISM 4.10.1 to validate the quantum circuits, detection process, acceptance rules, and finite-state behavior~\citep{qiskit2024,prism2011}. The \rev{protocol} \rev{noise} \rev{and} \rev{threshold} \rev{simulations} use 10 fixed seeds. Proportions are reported with two-sided Wilson 95\% confidence intervals; zero-hit results additionally include one-sided 95\% Clopper--Pearson upper bounds. These experiments do not replace the cryptographic reductions or the external quantum-state assumption. \rev{The numerical experiments and model-checking results below use the archived V7 result set (September 2026). The subsequent executor repair was checked separately by 38 regression tests (24 existing and 14 new); it did not regenerate the archived numerical experiments.}
+
+\subsubsection{Correctness and Noise of the Quantum Core}
+\label{sec:simulation-quantum}
+
+In the ideal noiseless setting, all \ExpCoreCircuits{} circuits covering the two cluster-state types and 16 bidirectional message pairs, as well as all \ExpCoreBranches{} nonzero Bell branches, satisfy Eq.~\eqref{eq:bell-xor}, with numerical error at most $2.6\times10^{-15}$. No errors were observed in 8,192 measurement shots per circuit, but this finite-sample observation does not imply a zero error probability.
+
+\rev{The reference implementation prepares the two six-qubit cluster-state types. After expanding the four SWAP--CNOT macros into three CNOT gates each, the two state-preparation circuits contain 49 and 48 primitive operations, respectively, and each has circuit depth 27 before transpilation. Here $H$, $S$, and $CX$ denote the Hadamard, phase, and controlled-NOT gates. The preparation gate counts are $(H,S,CX,X,Y)=(12,10,22,4,1)$ and $(12,10,22,3,1)$, respectively. Each Bell measurement applies $CX$ and then $H$ on the control before measuring both qubits in the computational basis. For the single-block circuit with message labels $(11,11)$, adding the two Pauli encodings and three Bell measurements gives 65 and 64 operations, respectively, with depth 32; after transpilation to $\{R_Z,SX,X,CX\}$ at optimization level 1 with seed 20260830, the corresponding sizes are 78 and 77 with depth 34. Here $R_Z$ denotes a rotation about the $Z$ axis and $SX$ a square root of $X$. Qiskit's zero-based qubit indices 2 and 4 correspond to physical particles $s_3$ and $s_5$, respectively. The single-block circuit does not include the full multi-block classical protocol or the decoy-distribution procedure.}
+
+The deterministic single-block study covers 2,240 cases across five channel types and multiple points of application. Under transmission depolarization with error probability $p=0.10$, the mean bidirectional decoding probability was $\ExpBlockDepol$; this quantity is not the acceptance probability of the complete protocol. A further \rev{$\ExpNoisyTrials{}$} \rev{simulated} executions \rev{combined} sampled \rev{quantum outcomes with the classical reference executor} across \rev{both} modes and \rev{all} noise settings. At $p=0.10$, each reported mode-specific estimate is based on 5,000 trials: the acceptance probabilities of the basic and progressive-release modes were $\ExpBasicNoiseAccept$ and $\ExpReleaseNoiseAccept$, with Wilson 95\% confidence intervals $[\ExpBasicNoiseLow,\ExpBasicNoiseHigh]$ and $[\ExpReleaseNoiseLow,\ExpReleaseNoiseHigh]$, respectively. These results apply only to the specified noise model and reference implementation and do not imply the joint-state parameter $\varepsilon_{\mathrm{QDist}}$.
+
+\subsubsection{Discrete-Time Markov Chain Analysis of the Stochastic Process}
+\label{sec:simulation-dtmc}
+
+The discrete-time Markov chain (DTMC) represents events with fixed probabilities, including measurement outcomes, random-basis IMR, independent channel noise, and threshold decisions. The state $s_D=(q,n_{\mathrm{test}},n_{\mathrm{err}},a,o)$ records the phase $q$, number of completed tests $n_{\mathrm{test}}$, number of observed errors $n_{\mathrm{err}}$, attack flag $a$, and acceptance/abort outcome $o$. With $\mathbf F$ denoting the temporal-logic operator ``eventually,'' the reachability queries are the unsafe-acceptance probability $p_{\mathrm{UA}}=\Prb[\mathbf F\,\mathsf{UnsafeAccept}]$, safe-abort probability $p_{\mathrm{SA}}=\Prb[\mathbf F\,\mathsf{SafeAbort}]$, and success probability $p_{\mathrm{S}}=\Prb[\mathbf F\,\mathsf{Success}]$.
+
+The experiments use detection lengths 16, 32, 64, and 128; honest-channel error rates $q_0\in\{0,0.01,0.03,0.05\}$; a fixed attack error rate $q_1=0.20$; and thresholds $q_{\mathrm{th}}\in\{0.05,0.10,0.15\}$. Acceptance requires the number of errors to be at most $\lfloor Lq_{\mathrm{th}}\rfloor$. Across \rev{$\ExpDTMCConfigs{}$} configurations and \rev{$\ExpDTMCQueries{}$} queries, the maximum absolute difference between PRISM and the analytical binomial values was $\ExpDTMCPrismError$; between event-level sampling with $10^6$ trials per role per configuration (10 seeds of $10^5$ trials each) and the analytical values, it was $\ExpDTMCMCError$. Four attack configurations produced zero hits. For example, at $L=128$, $q_0=0.05$, and $q_{\mathrm{th}}=0.05$, the analytical miss probability remained $6.423\times10^{-7}$, while the one-sided 95\% upper bound for zero hits was $2.996\times10^{-6}$; the true probability therefore cannot be reported as zero. Figure~\ref{fig:dtmc-release} shows the threshold tradeoff at $L=32$ and $q_0=0.03$.
+
+\rev{For $q_{\mathrm{th}}=0.05,0.10,$ and $0.15$, the analytical honest-abort probabilities are $0.249275$, $0.014901$, and $0.002487$, respectively; the corresponding attack-miss probabilities are $0.007131$, $0.093093$, and $0.204384$. Raising the threshold therefore reduces honest aborts at the cost of more missed detections.}\par
+
+\begin{figure}[!tbp]
+  \centering
+  \includegraphics[width=\columnwidth]
+  {figures/detection_threshold_integrated.pdf}
+  \caption{Honest-abort and attack-miss probabilities versus the QBER threshold $q_{\mathrm{th}}$ at $L=32$, $q_0=0.03$, and $q_1=0.20$. Solid curves show analytical binomial probabilities, and open circles show Monte Carlo estimates from $10^6$ trials per role and configuration. Error bars are not plotted; Wilson 95\% confidence intervals for the empirical proportions are preserved in the archived source data.}
+  \label{fig:dtmc-release}
+\end{figure}
+
+\subsubsection{Markov Decision Process for Progressive Release}
+\label{sec:simulation-mdp}
+
+The finite Markov decision process (MDP) designates either Alice or Bob as the honest party and uses $S_H$ and $V_H$ to record actual first transmissions and locally validated first acceptances, respectively. Its primary query is the maximum probability $P_{\max}$ of eventually violating the release bound:
+\begin{equation}
+P_{\max}=?\ [\ \mathbf F\,(S_H>V_H+\lambda)\ ],
+\label{eq:mdp-properties}
+\end{equation}
+\rev{The model explicitly represents waiting, rejection, timeout termination, replay, out-of-order records, and invalid records. The MDP enforces the honest send order but permits the corrupt peer to deliver distinct valid openings early. The repaired executor additionally rejects out-of-turn openings on receipt. The unchanged MDP results concern the archived finite model and do not constitute an equivalence check of the repaired executor. The primary Cartesian-product sweep covers total message lengths $m=2n\in\{8,16,32\}$, $\lambda\in\{1,2,4,8\}$, both choices of honest party, and both choices of first sender, giving 48 configurations. Four configurations have $m=\lambda=8$ and are retained only as degenerate endpoint checks; they are outside the theorem's non-degenerate range $1\leq\lambda<m$. The remaining 44 primary configurations are complemented by four additional cases with $m=6$ and $\lambda=4$, covering both choices of honest party and first sender. Thus, the full sweep contains $\ExpReleaseConfigs{}$ configurations: 48 non-degenerate configurations and four endpoint checks. All 52 main release-violation queries returned $P_{\max}=0$. Removing only the send guard may leave the ordering rule sufficient to prevent a violation. For the negative-control configuration $m=8$, $\lambda=2$, Alice as the honest party, and Alice as the first sender, removing only the send guard gave $P_{\max}=0$, whereas simultaneously relaxing the ordering rule and the guard gave $P_{\max}=1$ and a counterexample. This negative control was run for that configuration only.}
+
+\subsubsection{Validation of Authentication and Acceptance Rules}
+\label{sec:simulation-auth}
+
+Across \rev{$\ExpAttackCases{}$} predefined attack cases, every anomalous record was rejected by local format, phase, or authentication checks, and no unexpected acceptance was observed. The cases cover parameter binding, identities and directions, sequence numbers and replay, lengths, payload structure, and the preconditions for I8 confirmation. In an exhaustive enumeration of 8-bit \rev{confirmation-PRF tags} under a fixed valid context, all \rev{$\ExpShortTags{}$} candidates reached the PRF comparison and exactly one tag was accepted. This enumeration \rev{concerns the confirmation PRF, not the record MAC; it} validates only the acceptance function and cannot be extrapolated to a complete 128-bit security bound.
+
+Excluding the external $\mathsf{KE}$/QKD component, IAQD and the original AQD protocol require similar online quantum resources. For $n=32$, $\ell=4$, and $\lambda=4$, Table~\ref{tab:resource-comparison} reports the quantum resources, number of records from ACK through I8, and minimum number of causal layers on a common basis. The basic mode contains \rev{$\ExpBasicRecords{}$} records and \rev{$\ExpBasicRounds{}$} causal layers. With $r=\ExpReleaseChunks$ in the progressive-release mode, these values are \rev{$\ExpReleaseRecords{}$} records and \rev{$\ExpReleaseRounds{}$} causal layers. The byte counts use canonical encoding version 1 (CE1). \rev{The unchanged resource count concerns only the online quantum operations and transmitted quantum particles; IAQD additionally incurs classical communication and computation for key derivation, authentication tags, and, in progressive-release mode, commitment and opening records.}
+
+% In generated/resource_table_integrated.tex, label the readout field as
+% total readout bits (not Bell-only readout): it includes 192 Bell bits + 8 decoy bits.
+\input{generated/resource_table_integrated.tex}
+\begin{table}[!tbp]
+\centering
+\caption{Resource comparison among the original AQD protocol, basic-mode IAQD, and progressive-release IAQD}
+\label{tab:resource-comparison}
+\tablebodyfont
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}X
+  >{\centering\arraybackslash}p{0.165\columnwidth}
+  >{\centering\arraybackslash}p{0.165\columnwidth}
+  >{\centering\arraybackslash}p{0.19\columnwidth}@{}}
+\toprule
+{\tablecolheadfont Metric} & {\tablecolheadfont\shortstack{Original\\AQD}} &
+{\tablecolheadfont\shortstack{Basic\\mode\\IAQD}} &
+{\tablecolheadfont\shortstack{Progressive\\release\\IAQD}} \\
+\midrule
+\ResourceTableRows
+\bottomrule
+\end{tabularx}
+\vspace{3pt}
+\parbox{\columnwidth}{\tablefootnotefont
+\textit{Note.} Quantum-resource counts refer to the common protocol core. Initialization adds two records before the ACK-to-I8 exchange; these records are excluded from the reported post-establishment counts. The 200 readout bits comprise 192 Bell-measurement readout bits and 8 decoy readout bits. Record, bit, and byte counts exclude internal $\mathsf{KE}$/QKD communication. CE1 byte counts were measured using a common methodology only for IAQD; ``--'' indicates that no comparable value is available for the original AQD protocol.}
+\end{table}
+
+
+\section{Discussion and Conclusions}
+\label{sec:discussion}
+
+The original AQD protocol is vulnerable to executable attacks, including transcript-privacy leakage and early abort by an insider, and its arguments for key derivation and quantum-attack detection contain proof gaps. These findings show that quantum-channel security cannot replace secure design of the classical transcript, authentication context, and message-release timing.
+
+The original AQD protocol requires preparation of $6n+2\ell$ qubits, transmission of $2n+2\ell$ qubits, storage of $4n$ qubits, and \rev{$3n$ Bell measurements and $2\ell$ decoy measurements (}$6n+2\ell$ \rev{total readout bits)}. IAQD retains the six-particle cluster states, Pauli encoding, Bell measurements, and one Alice-to-Bob quantum transmission, and therefore has the same online quantum-resource requirements as the original AQD protocol\rev{, while introducing additional classical communication and computation overhead}.
+
+\rev{We derived conditional bounds on basic-mode transcript privacy, record authentication, and replay resistance under the stated assumptions, including $\varepsilon_{\mathrm{QDist}}$ for privacy. The progressive-release mode bounds the honest party's opening-bit lead by $\lambda$ even if the peer aborts maliciously. The simulations and model checking corroborate the corresponding behavior within the examined models.}
+
+% REDLINE: The former final "In summary" paragraph is deleted because it repeats
+% the findings and contributions already stated in the preceding paragraphs.
+
+\FloatBarrier
+
+\section*{Acknowledgements}
+
+This work was supported by the Ministry of Education Key Laboratory for Intelligent Analysis and Security Governance of Ethnic Languages (No.202306) and project ZR2025MS919 supported by Shandong Provincial Natural Science Foundation.
+
+\section*{Conflict of Interest}
+
+The authors declare no conflicts of interest.
+
+\section*{DATA AVAILABILITY STATEMENT}
+
+The data, source code, and experimental artifacts supporting the findings of this study are available in the associated reproducibility repository on GitHub:
+\url{https://github.com/shengkedeguowang/IAQD-Reproducible-2026}. 
+
+% REDLINE: the additional reviewer-related references are supplied separately.
+\bibliography{references,reviewer_reference_additions}
+
+\end{document}
